@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>다온 현장 일정·지출</title>
+<style>
+:root {
+  --ground: #F6F7F9;
+  --card: #FFFFFF;
+  --fill: #F1F3F5;
+  --text: #111214;
+  --quiet: #646A73;
+  --faint: #98A0AA;
+  --key: #111214;
+  --on-key: #FFFFFF;
+  --ok: #15803D;
+  --ok-bg: #DCFCE7;
+  --warn: #B45309;
+  --warn-bg: #FEF3C7;
+  --danger: #B91C1C;
+  --danger-bg: #FEE2E2;
+  --radius-card: 20px;
+  --radius-part: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #101114;
+    --card: #1B1D22;
+    --fill: rgb(255 255 255 / .08);
+    --text: #F4F5F7;
+    --quiet: #B0B5C0;
+    --faint: #787E8B;
+    --key: #F4F5F7;
+    --on-key: #111214;
+    --ok: #4ADE80;
+    --ok-bg: rgb(74 222 128 / .14);
+    --warn: #FBBF24;
+    --warn-bg: rgb(251 191 36 / .14);
+    --danger: #F87171;
+    --danger-bg: rgb(248 113 113 / .14);
+  }
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--ground);
+  color: var(--text);
+  font-family: Pretendard, system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  min-height: 100vh;
+  padding: 16px 16px calc(32px + env(safe-area-inset-bottom));
+}
+.wrap {
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Header */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 2px;
+}
+.app-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.app-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--quiet);
+}
+
+/* Segmented Tabs */
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: var(--fill);
+  padding: 4px;
+  border-radius: 14px;
+}
+.tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--quiet);
+  height: 44px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 120ms ease-out, background 150ms ease-out, color 150ms ease-out;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.tab:active { transform: scale(.97); }
+.tab.active {
+  background: var(--card);
+  color: var(--text);
+}
+.badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--key);
+  color: var(--on-key);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Panels */
+.panel { display: none; flex-direction: column; gap: 14px; }
+.panel.active { display: flex; }
+
+.card {
+  background: var(--card);
+  border-radius: var(--radius-card);
+  padding: 18px;
+}
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.card-meta {
+  font-size: 12px;
+  color: var(--quiet);
+}
+
+/* Summary hero */
+.hero-amount {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  margin: 2px 0 0;
+}
+.hero-unit {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--quiet);
+  margin-left: 2px;
+}
+.cat-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 14px;
+}
+.stat-box {
+  background: var(--fill);
+  border-radius: var(--radius-part);
+  padding: 10px 8px;
+  text-align: center;
+  min-width: 0;
+}
+.stat-label {
+  font-size: 11px;
+  color: var(--quiet);
+  margin-bottom: 4px;
+}
+.stat-val {
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Chips */
+.chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  min-width: 0;
+}
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+  appearance: none;
+  border: 0;
+  background: var(--fill);
+  color: var(--text);
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 120ms ease-out;
+}
+.chip:active { transform: scale(.96); }
+.chip.active {
+  background: var(--key);
+  color: var(--on-key);
+}
+
+/* Form */
+.form-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--quiet);
+}
+input[type="text"],
+input[type="number"],
+input[type="date"],
+input[type="time"],
+textarea {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  border: 0;
+  background: var(--fill);
+  color: var(--text);
+  border-radius: var(--radius-part);
+  padding: 0 12px;
+  height: 46px;
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+  transition: box-shadow 120ms ease-out;
+}
+textarea {
+  height: auto;
+  min-height: 68px;
+  padding: 12px;
+  resize: vertical;
+}
+input:focus, textarea:focus {
+  box-shadow: 0 0 0 2px var(--key);
+}
+input::placeholder, textarea::placeholder {
+  color: var(--faint);
+}
+.amount-hint {
+  font-size: 12px;
+  color: var(--quiet);
+  margin-top: 2px;
+}
+.cat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cat-pill {
+  appearance: none;
+  border: 0;
+  background: var(--fill);
+  color: var(--text);
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 120ms ease-out;
+}
+.cat-pill:active { transform: scale(.96); }
+.cat-pill.active {
+  background: var(--key);
+  color: var(--on-key);
+}
+
+.btn-primary {
+  appearance: none;
+  border: 0;
+  background: var(--key);
+  color: var(--on-key);
+  height: 48px;
+  width: 100%;
+  border-radius: var(--radius-part);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition: transform 120ms ease-out, opacity 120ms ease-out;
+}
+.btn-primary:active { transform: scale(.98); }
+
+.btn-secondary {
+  appearance: none;
+  border: 0;
+  background: var(--fill);
+  color: var(--text);
+  height: 44px;
+  width: 100%;
+  border-radius: var(--radius-part);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition: transform 120ms ease-out;
+}
+.btn-secondary:active { transform: scale(.98); }
+.btn-sm { height: 40px; font-size: 13px; }
+
+.action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+.action-stack {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sync-note {
+  font-size: 12px;
+  color: var(--quiet);
+  margin: 8px 0 0;
+  line-height: 1.5;
+}
+
+/* Lists */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 10px 12px;
+  background: var(--fill);
+  border-radius: var(--radius-part);
+}
+.row-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.row-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.row-main {
+  min-width: 0;
+  flex: 1;
+}
+.row-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.row-sub {
+  font-size: 12px;
+  color: var(--quiet);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+.row-right {
+  text-align: right;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.row-amount {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.del-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.del-btn:active { background: var(--danger-bg); }
+
+.tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+.tag-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.tag-cat {
+  background: var(--card);
+  color: var(--text);
+}
+
+.empty {
+  text-align: center;
+  padding: 20px 12px;
+  color: var(--quiet);
+  font-size: 13px;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%) translateY(20px);
+  background: var(--key);
+  color: var(--on-key);
+  padding: 12px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease-out, transform 180ms ease-out;
+  z-index: 50;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+}
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <h1 class="app-title">다온 현장 일정·지출</h1>
+      <p class="app-sub">이 폰에만 저장 · 인터넷 없이 동작</p>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button type="button" class="tab active" data-tab="expense">
+      지출 <span class="badge" id="expBadge" hidden>0</span>
+    </button>
+    <button type="button" class="tab" data-tab="schedule">
+      일정 <span class="badge" id="schBadge" hidden>0</span>
+    </button>
+  </div>
+
+  <!-- 지출 탭 -->
+  <section class="panel active" id="panel-expense">
+    <div class="card">
+      <div class="card-head">
+        <span class="card-title" id="sumTitle">전체 지출 합계</span>
+        <span class="card-meta" id="expCount">0건</span>
+      </div>
+      <div class="hero-amount"><span id="heroTotal">0</span><span class="hero-unit">원</span></div>
+      <div class="cat-summary">
+        <div class="stat-box"><div class="stat-label">자재</div><div class="stat-val" id="sumMat">0</div></div>
+        <div class="stat-box"><div class="stat-label">인건비</div><div class="stat-val" id="sumLab">0</div></div>
+        <div class="stat-box"><div class="stat-label">식비</div><div class="stat-val" id="sumFood">0</div></div>
+        <div class="stat-box"><div class="stat-label">운반</div><div class="stat-val" id="sumMove">0</div></div>
+        <div class="stat-box"><div class="stat-label">장비</div><div class="stat-val" id="sumEquip">0</div></div>
+        <div class="stat-box"><div class="stat-label">기타</div><div class="stat-val" id="sumEtc">0</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">현장 지출 빠르게 입력</h2>
+        <span class="card-meta">단위: 만 원</span>
+      </div>
+      <form class="form-grid" id="expForm" novalidate>
+        <div class="row-2">
+          <div class="field">
+            <label for="expDate">날짜</label>
+            <input type="date" id="expDate" required>
+          </div>
+          <div class="field">
+            <label for="expSite">현장명</label>
+            <input type="text" id="expSite" list="siteList" placeholder="예: ○○아파트 101호" autocomplete="off" required>
+            <datalist id="siteList"></datalist>
+          </div>
+        </div>
+        <div class="field">
+          <label>구분</label>
+          <div class="cat-pills" id="catPills">
+            <button type="button" class="cat-pill active" data-cat="자재">자재</button>
+            <button type="button" class="cat-pill" data-cat="인건비">인건비</button>
+            <button type="button" class="cat-pill" data-cat="식비">식비</button>
+            <button type="button" class="cat-pill" data-cat="운반">운반</button>
+            <button type="button" class="cat-pill" data-cat="장비">장비</button>
+            <button type="button" class="cat-pill" data-cat="기타">기타</button>
+          </div>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="expDetail">항목 / 업체</label>
+            <input type="text" id="expDetail" placeholder="예: 조명, 타일, 목공팀" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="expAmount">금액 (만 원)</label>
+            <input type="number" id="expAmount" step="0.1" min="0.1" inputmode="decimal" placeholder="예: 20, 1.5" required>
+          </div>
+        </div>
+        <div class="amount-hint" id="amountHint">입력 예: 20 → 200,000원 / 1.5 → 15,000원</div>
+        <button type="submit" class="btn-primary">지출 추가</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">현장별 지출 내역</h2>
+        <span class="card-meta" id="listMeta">0건</span>
+      </div>
+      <div class="chips" id="siteFilterChips" style="margin-bottom: 10px;"></div>
+      <div class="list" id="expList"></div>
+
+      <div class="action-grid">
+        <button type="button" class="btn-secondary" id="copyMemoBtn">메모 복사</button>
+        <button type="button" class="btn-secondary" id="shareCsvBtn">CSV 공유</button>
+      </div>
+      <div class="action-stack">
+        <button type="button" class="btn-primary" id="sendExpCalBtn">캘린더 지출 일정으로 보내기</button>
+      </div>
+      <p class="sync-note">선택한 현장의 지출을 날짜별로 묶어, 제목(현장명 지출)과 내역 메모가 채워진 캘린더 앱 추가 화면을 열어 드립니다. 캘린더 앱에서 저장을 누르면 등록됩니다.</p>
+      <div class="list" id="expCalGroups" style="margin-top: 10px;"></div>
+    </div>
+  </section>
+
+  <!-- 일정 탭 -->
+  <section class="panel" id="panel-schedule">
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">새 일정 입력</h2>
+        <span class="card-meta">알림 1시간 전</span>
+      </div>
+      <form class="form-grid" id="schForm" novalidate>
+        <div class="field">
+          <label for="schTitle">일정 제목</label>
+          <input type="text" id="schTitle" placeholder="예: 현장 미팅 · ○○아파트 101호" autocomplete="off" required>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="schDate">날짜</label>
+            <input type="date" id="schDate" required>
+          </div>
+          <div class="field">
+            <label for="schStart">시작 시간</label>
+            <input type="time" id="schStart" value="10:00" required>
+          </div>
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="schEnd">종료 시간</label>
+            <input type="time" id="schEnd" value="11:00" required>
+          </div>
+          <div class="field">
+            <label for="schLoc">장소 (선택)</label>
+            <input type="text" id="schLoc" placeholder="주소 또는 현장명" autocomplete="off">
+          </div>
+        </div>
+        <div class="field">
+          <label for="schMemo">메모 (선택)</label>
+          <textarea id="schMemo" placeholder="전달사항, 작업 내용 등"></textarea>
+        </div>
+        <button type="submit" class="btn-primary">일정 저장</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">저장한 일정</h2>
+        <span class="card-meta" id="schListMeta">0건</span>
+      </div>
+      <div class="list" id="schList"></div>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var EXP_KEY = 'daon_field_expenses_v1';
+  var SCH_KEY = 'daon_field_schedules_v1';
+  var CATS = ['자재', '인건비', '식비', '운반', '장비', '기타'];
+  var SUM_IDS = {
+    '자재': 'sumMat',
+    '인건비': 'sumLab',
+    '식비': 'sumFood',
+    '운반': 'sumMove',
+    '장비': 'sumEquip',
+    '기타': 'sumEtc'
+  };
+
+  var bridge = window.AndroidBridge || null;
+  var hasBridge = !!(bridge && typeof bridge.addCalendarEvent === 'function');
+
+  var expenses = loadList(EXP_KEY);
+  var schedules = loadList(SCH_KEY);
+  var selectedCat = '자재';
+  var selectedSite = 'ALL';
+
+  function loadList(key) {
+    try {
+      var raw = localStorage.getItem(key);
+      if (!raw) return [];
+      var arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveExpenses() {
+    try { localStorage.setItem(EXP_KEY, JSON.stringify(expenses)); } catch (e) {}
+  }
+
+  function saveSchedules() {
+    try { localStorage.setItem(SCH_KEY, JSON.stringify(schedules)); } catch (e) {}
+  }
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function fmt(n) {
+    return Math.round(Number(n) || 0).toLocaleString('ko-KR');
+  }
+
+  function todayStr() {
+    var d = new Date();
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function manStr(amount) {
+    var m = (Number(amount) || 0) / 10000;
+    var r = Math.round(m * 100) / 100;
+    return String(r);
+  }
+
+  function showToast(msg) {
+    var el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2200);
+  }
+
+  // ---- 날짜/시간 ---------------------------------------------------------
+  function parseDateParts(dateStr) {
+    var p = String(dateStr || '').split('-');
+    if (p.length !== 3) return null;
+    var y = parseInt(p[0], 10), mo = parseInt(p[1], 10), d = parseInt(p[2], 10);
+    if (isNaN(y) || isNaN(mo) || isNaN(d)) return null;
+    return { y: y, m: mo, d: d };
+  }
+
+  function parseTimeParts(timeStr) {
+    var p = String(timeStr || '').split(':');
+    if (p.length < 2) return null;
+    var h = parseInt(p[0], 10), mi = parseInt(p[1], 10);
+    if (isNaN(h) || isNaN(mi)) return null;
+    return { h: h, mi: mi };
+  }
+
+  function toMillis(dateStr, timeStr) {
+    var dp = parseDateParts(dateStr);
+    if (!dp) return 0;
+    var tp = parseTimeParts(timeStr) || { h: 0, mi: 0 };
+    return new Date(dp.y, dp.m - 1, dp.d, tp.h, tp.mi, 0, 0).getTime();
+  }
+
+  function shortDate(dateStr) {
+    var dp = parseDateParts(dateStr);
+    if (!dp) return dateStr;
+    return dp.m + '월 ' + dp.d + '일';
+  }
+
+  // ---- 지출 렌더 ---------------------------------------------------------
+  function getSites() {
+    var seen = {};
+    var sites = [];
+    expenses.forEach(function (e) {
+      if (e.site && !seen[e.site]) { seen[e.site] = true; sites.push(e.site); }
+    });
+    return sites;
+  }
+
+  function filteredExpenses() {
+    var list = expenses.slice();
+    if (selectedSite !== 'ALL') {
+      list = list.filter(function (e) { return e.site === selectedSite; });
+    }
+    list.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return (b.ts || 0) - (a.ts || 0);
+    });
+    return list;
+  }
+
+  function expRowHtml(e) {
+    var name = e.category + (e.detail && e.detail !== e.category ? ' · ' + e.detail : '');
+    return '<div class="row">'
+      + '<div class="row-main">'
+      + '<div class="row-title">' + escapeHtml(name) + '</div>'
+      + '<div class="row-sub">' + escapeHtml(e.date) + ' · ' + escapeHtml(e.site) + '</div>'
+      + '</div>'
+      + '<div class="row-right">'
+      + '<span class="row-amount">' + fmt(e.amount) + '원</span>'
+      + '<button type="button" class="del-btn" data-del-exp="' + escapeHtml(e.id) + '">삭제</button>'
+      + '</div></div>';
+  }
+
+  function renderExpenses() {
+    // 현장 자동완성
+    var sites = getSites();
+    document.getElementById('siteList').innerHTML = sites.map(function (s) {
+      return '<option value="' + escapeHtml(s) + '"></option>';
+    }).join('');
+
+    if (selectedSite !== 'ALL' && sites.indexOf(selectedSite) === -1) {
+      selectedSite = 'ALL';
+    }
+
+    // 탭 배지
+    var expBadge = document.getElementById('expBadge');
+    expBadge.textContent = expenses.length;
+    expBadge.hidden = expenses.length === 0;
+
+    // 현장 필터 칩
+    var chipsEl = document.getElementById('siteFilterChips');
+    var chipsHtml = '<button type="button" class="chip ' + (selectedSite === 'ALL' ? 'active' : '') + '" data-site="ALL">전체</button>'
+      + sites.map(function (s) {
+        return '<button type="button" class="chip ' + (selectedSite === s ? 'active' : '') + '" data-site="' + escapeHtml(s) + '">' + escapeHtml(s) + '</button>';
+      }).join('');
+    chipsEl.innerHTML = chipsHtml;
+    chipsEl.querySelectorAll('.chip').forEach(function (c) {
+      c.addEventListener('click', function () {
+        selectedSite = c.getAttribute('data-site');
+        document.getElementById('expCalGroups').innerHTML = '';
+        renderExpenses();
+      });
+    });
+
+    var list = filteredExpenses();
+
+    // 합계/통계
+    var totals = { '자재': 0, '인건비': 0, '식비': 0, '운반': 0, '장비': 0, '기타': 0 };
+    var total = 0;
+    list.forEach(function (e) {
+      var amt = Number(e.amount) || 0;
+      total += amt;
+      if (totals[e.category] == null) totals['기타'] += amt;
+      else totals[e.category] += amt;
+    });
+    document.getElementById('sumTitle').textContent = selectedSite === 'ALL' ? '전체 지출 합계' : selectedSite + ' 합계';
+    document.getElementById('heroTotal').textContent = fmt(total);
+    document.getElementById('expCount').textContent = list.length + '건';
+    CATS.forEach(function (c) {
+      document.getElementById(SUM_IDS[c]).textContent = fmt(totals[c]);
+    });
+
+    // 목록
+    document.getElementById('listMeta').textContent = list.length + '건 · ' + fmt(total) + '원';
+    var listEl = document.getElementById('expList');
+    if (list.length === 0) {
+      listEl.innerHTML = '<div class="empty">' + (expenses.length === 0 ? '아직 입력한 지출이 없어요. 위에서 첫 지출을 추가해 보세요.' : '이 현장에 입력한 지출이 없어요.') + '</div>';
+    } else {
+      listEl.innerHTML = list.map(expRowHtml).join('');
+    }
+    listEl.querySelectorAll('[data-del-exp]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-del-exp');
+        expenses = expenses.filter(function (e) { return e.id !== id; });
+        saveExpenses();
+        document.getElementById('expCalGroups').innerHTML = '';
+        renderExpenses();
+        showToast('지출을 삭제했어요');
+      });
+    });
+  }
+
+  // ---- 지출 → 캘린더 -----------------------------------------------------
+  function buildGroups(list) {
+    var map = {};
+    var groups = [];
+    list.slice().sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return (a.ts || 0) - (b.ts || 0);
+    }).forEach(function (e) {
+      var key = e.date + '|' + e.site;
+      if (!map[key]) {
+        map[key] = { key: key, date: e.date, site: e.site, items: [], total: 0 };
+        groups.push(map[key]);
+      }
+      map[key].items.push(e);
+      map[key].total += Number(e.amount) || 0;
+    });
+    return groups;
+  }
+
+  function groupMemoLines(g) {
+    var lines = g.items.map(function (e) {
+      var body = e.category + (e.detail && e.detail !== e.category ? ' ' + e.detail : '');
+      return body + ' ' + manStr(e.amount);
+    });
+    lines.push('');
+    lines.push('합계 ' + fmt(g.total) + '원');
+    return lines.join('\n');
+  }
+
+  function sendGroupToCalendar(g) {
+    if (!hasBridge) {
+      showToast('이 기능은 다온 앱(안드로이드)에서 동작해요');
+      return;
+    }
+    var start = toMillis(g.date, '09:00');
+    var end = start + 30 * 60 * 1000;
+    bridge.addCalendarEvent(
+      g.site + ' 지출',
+      start,
+      end,
+      g.site,
+      groupMemoLines(g),
+      0
+    );
+    document.getElementById('expCalGroups').innerHTML = '';
+    showToast('캘린더 앱을 열었어요. 저장을 눌러 주세요.');
+  }
+
+  function onSendExpCal() {
+    var list = filteredExpenses();
+    if (list.length === 0) {
+      showToast('보낼 지출 내역이 없어요');
+      return;
+    }
+    var groups = buildGroups(list);
+    if (groups.length === 1) {
+      sendGroupToCalendar(groups[0]);
+      return;
+    }
+    var box = document.getElementById('expCalGroups');
+    box.innerHTML = '<div class="empty" style="padding: 6px 2px 2px; text-align: left;">보낼 날짜를 골라 주세요 (' + groups.length + '개)</div>'
+      + groups.map(function (g, idx) {
+        return '<div class="row row-col">'
+          + '<div class="row-main">'
+          + '<div class="row-title">' + escapeHtml(shortDate(g.date)) + ' · ' + escapeHtml(g.site) + '</div>'
+          + '<div class="row-sub">' + g.items.length + '건 · ' + fmt(g.total) + '원</div>'
+          + '</div>'
+          + '<button type="button" class="btn-secondary btn-sm" data-grp="' + idx + '">이 날짜 지출 캘린더로 보내기</button>'
+          + '</div>';
+      }).join('');
+    box.querySelectorAll('[data-grp]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var g = groups[parseInt(btn.getAttribute('data-grp'), 10)];
+        if (g) sendGroupToCalendar(g);
+      });
+    });
+  }
+
+  // ---- 메모 복사 / CSV 공유 ----------------------------------------------
+  function buildMemoText() {
+    var list = filteredExpenses().slice().sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return (a.ts || 0) - (b.ts || 0);
+    });
+    var lines = ['[다온 현장 지출 내역]'];
+    var total = 0;
+    list.forEach(function (e) {
+      if (list.indexOf(e) === 0) lines.push('');
+      lines.push(e.date + ' · ' + e.site);
+      var body = e.category + (e.detail && e.detail !== e.category ? ' ' + e.detail : '');
+      lines.push('- ' + body + ' ' + fmt(e.amount) + '원');
+      total += Number(e.amount) || 0;
+    });
+    lines.push('');
+    lines.push('합계 ' + fmt(total) + '원');
+    return lines.join('\n');
+  }
+
+  function onCopyMemo() {
+    if (filteredExpenses().length === 0) {
+      showToast('복사할 지출 내역이 없어요');
+      return;
+    }
+    var text = buildMemoText();
+    if (bridge && typeof bridge.copyToClipboard === 'function') {
+      bridge.copyToClipboard(text);
+      showToast('메모를 복사했어요');
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        showToast('메모를 복사했어요');
+      }, function () {
+        showToast('복사하지 못했어요');
+      });
+    } else {
+      showToast('복사하지 못했어요');
+    }
+  }
+
+  function csvCell(v) {
+    var s = String(v == null ? '' : v);
+    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function buildCsv() {
+    var list = filteredExpenses().slice().sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return (a.ts || 0) - (b.ts || 0);
+    });
+    var rows = [['날짜', '현장', '구분', '항목/업체', '금액(원)'].map(csvCell).join(',')];
+    list.forEach(function (e) {
+      var detail = e.detail && e.detail !== e.category ? e.detail : '';
+      rows.push([e.date, e.site, e.category, detail, Math.round(Number(e.amount) || 0)].map(csvCell).join(','));
+    });
+    return '\uFEFF' + rows.join('\r\n');
+  }
+
+  function onShareCsv() {
+    if (filteredExpenses().length === 0) {
+      showToast('공유할 지출 내역이 없어요');
+      return;
+    }
+    if (!bridge || typeof bridge.shareText !== 'function') {
+      showToast('이 기능은 다온 앱(안드로이드)에서 동작해요');
+      return;
+    }
+    bridge.shareText('다온 지출 내역', buildCsv());
+  }
+
+  // ---- 일정 --------------------------------------------------------------
+  function schRowHtml(s) {
+    var timeText = (s.start || '') + (s.end ? ' ~ ' + s.end : '');
+    var sent = s.sentAt
+      ? '<span class="tag tag-ok">캘린더로 보냄</span>'
+      : '';
+    return '<div class="row row-col">'
+      + '<div class="row-top">'
+      + '<div class="row-main">'
+      + '<div class="row-title">' + sent + escapeHtml(s.title) + '</div>'
+      + '<div class="row-sub">' + escapeHtml(s.date + ' · ' + timeText + (s.location ? ' · ' + s.location : '')) + '</div>'
+      + (s.memo ? '<div class="row-sub">' + escapeHtml(s.memo) + '</div>' : '')
+      + '</div>'
+      + '<button type="button" class="del-btn" data-del-sch="' + escapeHtml(s.id) + '">삭제</button>'
+      + '</div>'
+      + '<button type="button" class="btn-secondary btn-sm" data-cal-sch="' + escapeHtml(s.id) + '">캘린더에 등록하기 (알림 1시간 전)</button>'
+      + '</div>';
+  }
+
+  function renderSchedules() {
+    var schBadge = document.getElementById('schBadge');
+    schBadge.textContent = schedules.length;
+    schBadge.hidden = schedules.length === 0;
+
+    var list = schedules.slice().sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+      return (b.ts || 0) - (a.ts || 0);
+    });
+
+    document.getElementById('schListMeta').textContent = list.length + '건';
+    var listEl = document.getElementById('schList');
+    if (list.length === 0) {
+      listEl.innerHTML = '<div class="empty">저장한 일정이 없어요. 위에서 첫 일정을 추가해 보세요.</div>';
+      return;
+    }
+    listEl.innerHTML = list.map(schRowHtml).join('');
+
+    listEl.querySelectorAll('[data-del-sch]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-del-sch');
+        schedules = schedules.filter(function (s) { return s.id !== id; });
+        saveSchedules();
+        renderSchedules();
+        showToast('일정을 삭제했어요');
+      });
+    });
+
+    listEl.querySelectorAll('[data-cal-sch]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-cal-sch');
+        var s = schedules.filter(function (x) { return x.id === id; })[0];
+        if (!s) return;
+        if (!hasBridge) {
+          showToast('이 기능은 다온 앱(안드로이드)에서 동작해요');
+          return;
+        }
+        var start = toMillis(s.date, s.start);
+        var end = toMillis(s.date, s.end);
+        if (!start) { showToast('날짜를 확인해 주세요'); return; }
+        if (end <= start) end = start + 60 * 60 * 1000;
+        bridge.addCalendarEvent(
+          s.title,
+          start,
+          end,
+          s.location || '',
+          s.memo || '',
+          60
+        );
+        s.sentAt = Date.now();
+        saveSchedules();
+        renderSchedules();
+        showToast('캘린더 앱을 열었어요. 저장을 눌러 주세요.');
+      });
+    });
+  }
+
+  function renderAll() {
+    renderExpenses();
+    renderSchedules();
+  }
+
+  // ---- 초기화 ------------------------------------------------------------
+  document.getElementById('expDate').value = todayStr();
+  document.getElementById('schDate').value = todayStr();
+
+  // 탭 전환
+  document.querySelectorAll('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      var target = tab.getAttribute('data-tab');
+      document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t === tab); });
+      document.querySelectorAll('.panel').forEach(function (p) { p.classList.toggle('active', p.id === 'panel-' + target); });
+    });
+  });
+
+  // 구분 선택
+  document.querySelectorAll('.cat-pill').forEach(function (pill) {
+    pill.addEventListener('click', function () {
+      selectedCat = pill.getAttribute('data-cat');
+      document.querySelectorAll('.cat-pill').forEach(function (p) { p.classList.toggle('active', p === pill); });
+    });
+  });
+
+  // 금액 실시간 환산
+  document.getElementById('expAmount').addEventListener('input', function (e) {
+    var val = parseFloat(e.target.value);
+    var hint = document.getElementById('amountHint');
+    if (isNaN(val) || val <= 0) {
+      hint.textContent = '입력 예: 20 → 200,000원 / 1.5 → 15,000원';
+    } else {
+      hint.textContent = '= ' + fmt(val * 10000) + '원으로 저장됩니다';
+    }
+  });
+
+  // 지출 추가
+  document.getElementById('expForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var date = document.getElementById('expDate').value;
+    var site = document.getElementById('expSite').value.trim();
+    var detail = document.getElementById('expDetail').value.trim();
+    var man = parseFloat(document.getElementById('expAmount').value);
+    if (!date) { showToast('날짜를 선택해 주세요'); return; }
+    if (!site) { showToast('현장명을 입력해 주세요'); return; }
+    if (isNaN(man) || man <= 0) { showToast('금액을 만 원 단위로 입력해 주세요'); return; }
+
+    expenses.push({
+      id: uid(),
+      date: date,
+      site: site,
+      category: selectedCat,
+      detail: detail || selectedCat,
+      amount: Math.round(man * 10000),
+      ts: Date.now()
+    });
+    saveExpenses();
+
+    document.getElementById('expDetail').value = '';
+    document.getElementById('expAmount').value = '';
+    document.getElementById('amountHint').textContent = '입력 예: 20 → 200,000원 / 1.5 → 15,000원';
+    selectedSite = site;
+    document.getElementById('expCalGroups').innerHTML = '';
+    renderExpenses();
+    showToast('지출을 추가했어요');
+  });
+
+  // 일정 저장
+  document.getElementById('schForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var title = document.getElementById('schTitle').value.trim();
+    var date = document.getElementById('schDate').value;
+    var start = document.getElementById('schStart').value;
+    var end = document.getElementById('schEnd').value;
+    var location = document.getElementById('schLoc').value.trim();
+    var memo = document.getElementById('schMemo').value.trim();
+    if (!title) { showToast('일정 제목을 입력해 주세요'); return; }
+    if (!date || !start || !end) { showToast('날짜와 시간을 입력해 주세요'); return; }
+
+    schedules.push({
+      id: uid(),
+      title: title,
+      date: date,
+      start: start,
+      end: end,
+      location: location,
+      memo: memo,
+      sentAt: 0,
+      ts: Date.now()
+    });
+    saveSchedules();
+
+    document.getElementById('schTitle').value = '';
+    document.getElementById('schLoc').value = '';
+    document.getElementById('schMemo').value = '';
+    renderSchedules();
+    showToast('일정을 저장했어요. 목록에서 캘린더로 등록할 수 있어요.');
+  });
+
+  document.getElementById('sendExpCalBtn').addEventListener('click', onSendExpCal);
+  document.getElementById('copyMemoBtn').addEventListener('click', onCopyMemo);
+  document.getElementById('shareCsvBtn').addEventListener('click', onShareCsv);
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

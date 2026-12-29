@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 지붕 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28 L82,53 L75,53 L54,35.5 L33,53 L26,53 Z" />
+    <!-- 집 본체 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,50 L70,50 L70,79 L38,79 Z" />
+    <!-- 문 -->
+    <path
+        android:fillColor="#1D4E89"
+        android:pathData="M50,63 L58,63 L58,79 L50,79 Z" />
+</vector>
