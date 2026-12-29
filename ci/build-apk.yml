@@ -1,0 +1,73 @@
+name: Build APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0 platform-tools'
+
+      - name: Ensure SDK components
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace --no-daemon
+
+      - name: Copy APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/daon-field-app.apk
+          ls -lh dist
+          sha256sum dist/daon-field-app.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: daon-field-app-apk
+          path: dist/daon-field-app.apk
+          if-no-files-found: error
+
+      - name: Publish latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 다온 현장 일정·지출 (최신 APK)
+          body: |
+            다온 현장 일정·지출 안드로이드 앱 최신 빌드입니다.
+
+            - 파일: `daon-field-app.apk` (고정 개인 키 서명 · 이전 버전 위에 업데이트 설치 가능)
+            - 설치: 아래 APK를 폰으로 내려받아 열고 "출처를 알 수 없는 앱 설치"를 허용한 뒤 설치
+            - 데이터는 폰 안에만 저장되며 인터넷 권한을 사용하지 않습니다.
+          files: dist/daon-field-app.apk
+          make_latest: true

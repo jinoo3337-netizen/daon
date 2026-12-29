@@ -15,12 +15,24 @@ android {
         versionName "1.0.0"
     }
 
+    // 개인 사이드로드용 고정 서명 키.
+    // 빌드 환경(로컬 · GitHub Actions)이 바뀌어도 같은 서명으로 만들어
+    // 이전 버전 위에 덮어 설치(업데이트)할 수 있게 합니다.
+    signingConfigs {
+        daon {
+            storeFile rootProject.file('signing/daon.jks')
+            storePassword 'daonfield2026'
+            keyAlias 'daon'
+            keyPassword 'daonfield2026'
+        }
+    }
+
     buildTypes {
         debug {
-            applicationIdSuffix ''
-            versionNameSuffix '-debug'
+            signingConfig signingConfigs.daon
         }
         release {
+            signingConfig signingConfigs.daon
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
@@ -39,4 +51,12 @@ android {
 dependencies {
     implementation 'androidx.core:core-ktx:1.13.1'
     implementation 'androidx.appcompat:appcompat:1.7.0'
+}
+
+// 빌드된 APK를 저장소 밖 전달용 파일명으로 복사하는 편의 태스크
+tasks.register('copyApkToDist', Copy) {
+    dependsOn 'assembleDebug'
+    from layout.buildDirectory.file('outputs/apk/debug/app-debug.apk')
+    into rootProject.file('dist')
+    rename { 'daon-field-app.apk' }
 }

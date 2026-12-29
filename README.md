@@ -27,21 +27,26 @@ GitHub **Releases**의 `latest` 태그에서 `daon-field-app.apk`를 내려받�
 2. "출처를 알 수 없는 앱 설치"를 허용합니다.
 3. 설치 후 홈 화면의 **다온 현장 일정·지출** 아이콘을 실행합니다.
 
+## 서명 키
+
+`signing/daon.jks`는 개인 사이드로드용 고정 키입니다(비밀번호는 `app/build.gradle`에 있음).
+로컬 빌드와 GitHub Actions 빌드가 같은 키로 서명하므로, 새 APK를 이전 버전 위에 덮어 설치해 데이터를 유지할 수 있습니다.
+
 ## 빌드
 
-`main` 브랜치에 푸시하면 GitHub Actions(`.github/workflows/build-apk.yml`)가 자동으로 APK를 빌드하고
-Artifact 및 `latest` Release에 올립니다. 수동 실행은 Actions 탭의 **Run workflow** 또는 아래 명령입니다.
+### 자동 빌드 (GitHub Actions)
 
-```bash
-gh workflow run build-apk.yml
-```
+워크플로 정의는 **`ci/build-apk.yml`** 에 있습니다.
+GitHub 웹에서 파일을 열어 경로만 `.github/workflows/build-apk.yml`로 옮기면(또는 `workflows` 쓰기 권한이 있는 토큰으로 푸시하면) 활성화됩니다.
+활성화되면 `main` 푸시마다 APK를 빌드해 Artifact와 `latest` Release에 올립니다.
 
-로컬 빌드 환경: JDK 17, Android SDK `platforms;android-34` / `build-tools;34.0.0`, Gradle 8.7
-(AGP 8.5.2, Kotlin 1.9.24).
+### 로컬 빌드
+
+환경: JDK 17, Android SDK `platforms;android-34` / `build-tools;34.0.0`, Gradle 8.7 (AGP 8.5.2, Kotlin 1.9.24)
 
 ```bash
 gradle assembleDebug
-# 결과: app/build/outputs/apk/debug/app-debug.apk
+# 결과: app/build/outputs/apk/debug/app-debug.apk  (서명: signing/daon.jks)
 ```
 
 ## 구조
@@ -54,7 +59,8 @@ app/
     java/com/daonhaus/field/MainActivity.kt   # WebView + AndroidBridge
     assets/index.html                          # UI · 로컬 저장 · 로직
     res/                                       # 앱 이름 · 테마 · 벡터 아이콘
-.github/workflows/build-apk.yml
+signing/daon.jks                               # 고정 사이드로드 서명 키
+ci/build-apk.yml                               # GitHub Actions 워크플로 (→ .github/workflows/)
 ```
 
 ### AndroidBridge (JavaScript → Android)
