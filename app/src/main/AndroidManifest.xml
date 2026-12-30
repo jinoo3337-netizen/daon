@@ -13,6 +13,9 @@
         </intent>
     </queries>
 
+    <!-- 폰 캘린더의 '현장 지출' 캘린더와 다가오는 일정을 읽기 위한 권한 (읽기 전용) -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+
     <!-- 인터넷 권한 없음: 앱은 오프라인으로만 동작하고 데이터는 기기 밖으로 나가지 않습니다. -->
     <application
         android:allowBackup="false"

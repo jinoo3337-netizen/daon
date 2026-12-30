@@ -85,6 +85,42 @@ body {
   font-size: 12px;
   color: var(--quiet);
 }
+.icon-btn {
+  appearance: none;
+  border: 0;
+  background: var(--card);
+  color: var(--text);
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 120ms ease-out, opacity 120ms ease-out;
+}
+.icon-btn:active { transform: scale(.96); }
+.icon-btn[disabled] { opacity: .55; cursor: default; }
+
+/* 캘린더 권한 배너 */
+.perm-banner {
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-radius: var(--radius-card);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.perm-banner[hidden] { display: none; }
+.perm-banner p {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.perm-banner .btn-primary { height: 44px; }
 
 /* Segmented Tabs */
 .tabs {
@@ -228,6 +264,46 @@ body {
 .chip.active {
   background: var(--key);
   color: var(--on-key);
+}
+.chip-add {
+  background: transparent;
+  border: 1.5px dashed var(--quiet);
+  color: var(--text);
+}
+.add-site-box {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.add-site-box[hidden] { display: none; }
+.add-site-box input { flex: 1; height: 42px; }
+.add-site-box .btn-small {
+  appearance: none;
+  border: 0;
+  background: var(--key);
+  color: var(--on-key);
+  height: 42px;
+  padding: 0 14px;
+  border-radius: var(--radius-part);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.add-site-box .btn-cancel {
+  appearance: none;
+  border: 0;
+  background: var(--fill);
+  color: var(--text);
+  height: 42px;
+  padding: 0 12px;
+  border-radius: var(--radius-part);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 /* Form */
@@ -456,6 +532,10 @@ input::placeholder, textarea::placeholder {
   background: var(--ok-bg);
   color: var(--ok);
 }
+.tag-wait {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
 .tag-cat {
   background: var(--card);
   color: var(--text);
@@ -496,8 +576,14 @@ input::placeholder, textarea::placeholder {
   <div class="topbar">
     <div>
       <h1 class="app-title">다온 현장 일정·지출</h1>
-      <p class="app-sub">이 폰에만 저장 · 인터넷 없이 동작</p>
+      <p class="app-sub" id="syncStatus">이 폰에만 저장 · 인터넷 없이 동작</p>
     </div>
+    <button type="button" class="icon-btn" id="refreshBtn">새로고침</button>
+  </div>
+
+  <div class="perm-banner" id="permBanner" hidden>
+    <p>폰 캘린더의 현장 지출 캘린더와 다가오는 일정을 불러오려면 캘린더 읽기 권한이 필요해요.</p>
+    <button type="button" class="btn-primary" id="permBtn">캘린더 동기화 허용하기</button>
   </div>
 
   <div class="tabs" role="tablist">
@@ -524,6 +610,13 @@ input::placeholder, textarea::placeholder {
         <div class="stat-box"><div class="stat-label">운반</div><div class="stat-val" id="sumMove">0</div></div>
         <div class="stat-box"><div class="stat-label">장비</div><div class="stat-val" id="sumEquip">0</div></div>
         <div class="stat-box"><div class="stat-label">기타</div><div class="stat-val" id="sumEtc">0</div></div>
+        <div class="stat-box" id="boxMoveEquip" hidden><div class="stat-label">운반/장비</div><div class="stat-val" id="sumMoveEquip">0</div></div>
+      </div>
+      <div class="chips" id="siteFilterChips" style="margin-top: 14px;"></div>
+      <div class="add-site-box" id="addSiteBox" hidden>
+        <input type="text" id="newSiteName" placeholder="새 현장명 (예: ○○아파트 101호)" autocomplete="off">
+        <button type="button" class="btn-small" id="saveSiteBtn">추가</button>
+        <button type="button" class="btn-cancel" id="cancelSiteBtn">취소</button>
       </div>
     </div>
 
@@ -575,7 +668,6 @@ input::placeholder, textarea::placeholder {
         <h2 class="card-title">현장별 지출 내역</h2>
         <span class="card-meta" id="listMeta">0건</span>
       </div>
-      <div class="chips" id="siteFilterChips" style="margin-bottom: 10px;"></div>
       <div class="list" id="expList"></div>
 
       <div class="action-grid">
@@ -587,6 +679,14 @@ input::placeholder, textarea::placeholder {
       </div>
       <p class="sync-note">선택한 현장의 지출을 날짜별로 묶어, 제목(현장명 지출)과 내역 메모가 채워진 캘린더 앱 추가 화면을 열어 드립니다. 캘린더 앱에서 저장을 누르면 등록됩니다.</p>
       <div class="list" id="expCalGroups" style="margin-top: 10px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">캘린더에 등록된 지출</h2>
+        <span class="card-meta" id="syncedExpMeta">없음</span>
+      </div>
+      <div class="list" id="syncedExpList"></div>
     </div>
   </section>
 
@@ -637,6 +737,14 @@ input::placeholder, textarea::placeholder {
       </div>
       <div class="list" id="schList"></div>
     </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">다가오는 일정</h2>
+        <span class="card-meta" id="syncedSchMeta">없음</span>
+      </div>
+      <div class="list" id="syncedSchList"></div>
+    </div>
   </section>
 </div>
 
@@ -648,6 +756,7 @@ input::placeholder, textarea::placeholder {
 
   var EXP_KEY = 'daon_field_expenses_v1';
   var SCH_KEY = 'daon_field_schedules_v1';
+  var CUSTOM_SITE_KEY = 'daon_field_custom_sites_v1';
   var CATS = ['자재', '인건비', '식비', '운반', '장비', '기타'];
   var SUM_IDS = {
     '자재': 'sumMat',
@@ -660,9 +769,22 @@ input::placeholder, textarea::placeholder {
 
   var bridge = window.AndroidBridge || null;
   var hasBridge = !!(bridge && typeof bridge.addCalendarEvent === 'function');
+  var hasCalendarBridge = !!(bridge && typeof bridge.readCalendarData === 'function');
 
   var expenses = loadList(EXP_KEY);
   var schedules = loadList(SCH_KEY);
+  var customSites = loadList(CUSTOM_SITE_KEY).filter(function (s) { return typeof s === 'string' && s; });
+  var calData = {
+    ok: true,
+    hasPermission: false,
+    expenseCalendarFound: false,
+    expenses: [],
+    schedules: [],
+    sites: [],
+    error: ''
+  };
+  var lastSyncAt = 0;
+  var pageStartAt = Date.now();
   var selectedCat = '자재';
   var selectedSite = 'ALL';
 
@@ -685,6 +807,10 @@ input::placeholder, textarea::placeholder {
     try { localStorage.setItem(SCH_KEY, JSON.stringify(schedules)); } catch (e) {}
   }
 
+  function saveCustomSites() {
+    try { localStorage.setItem(CUSTOM_SITE_KEY, JSON.stringify(customSites)); } catch (e) {}
+  }
+
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
@@ -693,11 +819,17 @@ input::placeholder, textarea::placeholder {
     return Math.round(Number(n) || 0).toLocaleString('ko-KR');
   }
 
+  function pad2(n) { return String(n).padStart(2, '0'); }
+
   function todayStr() {
     var d = new Date();
-    var m = String(d.getMonth() + 1).padStart(2, '0');
-    var day = String(d.getDate()).padStart(2, '0');
-    return d.getFullYear() + '-' + m + '-' + day;
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function hhmm(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
 
   function escapeHtml(s) {
@@ -752,17 +884,91 @@ input::placeholder, textarea::placeholder {
     return dp.m + '월 ' + dp.d + '일';
   }
 
+  // ---- 캘린더 데이터 -----------------------------------------------------
+  function applyCalendarData(raw) {
+    var data = raw;
+    if (typeof raw === 'string') {
+      try { data = JSON.parse(raw); } catch (e) { data = null; }
+    }
+    if (!data || typeof data !== 'object') {
+      calData = {
+        ok: false,
+        hasPermission: calData.hasPermission,
+        expenseCalendarFound: false,
+        expenses: [],
+        schedules: [],
+        sites: [],
+        error: 'parse failed'
+      };
+      renderAll();
+      return false;
+    }
+    calData = {
+      ok: !!data.ok,
+      hasPermission: !!data.hasPermission,
+      expenseCalendarFound: !!data.expenseCalendarFound,
+      expenses: Array.isArray(data.expenses) ? data.expenses.filter(function (x) { return x && typeof x === 'object'; }) : [],
+      schedules: Array.isArray(data.schedules) ? data.schedules.filter(function (x) { return x && typeof x === 'object'; }) : [],
+      sites: Array.isArray(data.sites) ? data.sites.filter(function (x) { return typeof x === 'string'; }) : [],
+      error: data.error ? String(data.error) : ''
+    };
+    calData.expenses.sort(function (a, b) {
+      var da = String(a.date || ''), db = String(b.date || '');
+      if (da !== db) return da < db ? 1 : -1;
+      var sa = String(a.site || ''), sb = String(b.site || '');
+      if (sa !== sb) return sa < sb ? 1 : -1;
+      var ca = String(a.category || ''), cb = String(b.category || '');
+      if (ca !== cb) return ca < cb ? 1 : -1;
+      return 0;
+    });
+    calData.schedules.sort(function (a, b) {
+      var ka = String(a.date || '') + '|' + String(a.start_time || '') + '|' + String(a.summary || '');
+      var kb = String(b.date || '') + '|' + String(b.start_time || '') + '|' + String(b.summary || '');
+      return ka < kb ? -1 : (ka > kb ? 1 : 0);
+    });
+    lastSyncAt = Date.now();
+    renderAll();
+    return calData.ok;
+  }
+
+  function syncFromCalendar(showFeedback) {
+    if (!hasCalendarBridge) {
+      if (showFeedback) showToast('이 기능은 다온 앱(안드로이드)에서 동작해요');
+      return;
+    }
+    var btn = document.getElementById('refreshBtn');
+    if (showFeedback && btn) { btn.disabled = true; btn.textContent = '갱신 중...'; }
+    try {
+      var raw = bridge.readCalendarData();
+      var ok = applyCalendarData(raw);
+      if (showFeedback) {
+        if (!calData.hasPermission) showToast('캘린더 동기화를 허용해 주세요');
+        else if (ok) showToast('캘린더를 새로 불러왔어요');
+        else showToast('캘린더를 읽지 못했어요');
+      }
+    } catch (e) {
+      if (showFeedback) showToast('캘린더를 읽지 못했어요');
+    } finally {
+      if (showFeedback && btn) { btn.disabled = false; btn.textContent = '새로고침'; }
+    }
+  }
+
   // ---- 지출 렌더 ---------------------------------------------------------
   function getSites() {
     var seen = {};
     var sites = [];
-    expenses.forEach(function (e) {
-      if (e.site && !seen[e.site]) { seen[e.site] = true; sites.push(e.site); }
-    });
+    function add(s) {
+      s = String(s == null ? '' : s).trim();
+      if (s && !seen[s]) { seen[s] = true; sites.push(s); }
+    }
+    expenses.forEach(function (e) { add(e.site); });
+    calData.expenses.forEach(function (e) { add(e.site); });
+    calData.sites.forEach(add);
+    customSites.forEach(add);
     return sites;
   }
 
-  function filteredExpenses() {
+  function filteredLocalExpenses() {
     var list = expenses.slice();
     if (selectedSite !== 'ALL') {
       list = list.filter(function (e) { return e.site === selectedSite; });
@@ -774,11 +980,73 @@ input::placeholder, textarea::placeholder {
     return list;
   }
 
-  function expRowHtml(e) {
-    var name = e.category + (e.detail && e.detail !== e.category ? ' · ' + e.detail : '');
+  // '운반'과 '장비'는 캘린더 메모에서 '운반/장비'로 한 구분으로 쓰일 수 있어 같은 묶음으로 봅니다.
+  function catGroup(cat) {
+    if (cat === '운반' || cat === '장비' || cat === '운반/장비') return '운반/장비';
+    return cat || '기타';
+  }
+
+  function localDetailKey(e) {
+    var cat = e.category || '';
+    if (e.detail && e.detail !== cat) return String(e.detail).trim();
+    return '';
+  }
+
+  function calDetailKey(e) {
+    var cat = e.category || '';
+    if (e.vendor) return String(e.vendor).trim();
+    if (e.detail && e.detail !== cat && e.detail !== '인건비') return String(e.detail).trim();
+    return '';
+  }
+
+  // 같은 날짜·현장·금액·구분·항목이면 로컬 입력과 캘린더 지출이 같은 건으로 봅니다.
+  function sameExpense(local, cal) {
+    if (!local || !cal || cal.unparsed) return false;
+    if (String(local.date || '') !== String(cal.date || '')) return false;
+    if (String(local.site || '').trim() !== String(cal.site || '').trim()) return false;
+    if (Math.round(Number(local.amount) || 0) !== Math.round(Number(cal.amount) || 0)) return false;
+    if (catGroup(local.category) !== catGroup(cal.category)) return false;
+    if (localDetailKey(local) !== calDetailKey(cal)) return false;
+    return true;
+  }
+
+  // 로컬 지출과 캘린더 지출을 한쪽씩만 짝지어 표시합니다(합계에서 두 번 세지 않도록).
+  function computeExpenseMatches(calExpenses) {
+    var matchedLocal = {};
+    var matchedCal = {};
+    calExpenses.forEach(function (c, ci) {
+      if (matchedCal[ci]) return;
+      for (var i = 0; i < expenses.length; i++) {
+        var l = expenses[i];
+        if (matchedLocal[l.id]) continue;
+        if (sameExpense(l, c)) {
+          matchedLocal[l.id] = true;
+          matchedCal[ci] = true;
+          break;
+        }
+      }
+    });
+    return { local: matchedLocal, cal: matchedCal };
+  }
+
+  function expDisplayName(e, fromCalendar) {
+    var cat = e.category || '기타';
+    var extra = '';
+    if (fromCalendar) {
+      if (e.vendor) extra = e.vendor;
+      else if (e.detail && e.detail !== cat && e.detail !== '인건비') extra = e.detail;
+    } else if (e.detail && e.detail !== cat) {
+      extra = e.detail;
+    }
+    return extra ? (cat + ' · ' + extra) : cat;
+  }
+
+  function expRowHtml(e, onCal) {
+    var name = expDisplayName(e, false);
+    var tag = onCal ? '<span class="tag tag-ok">캘린더에 있음</span>' : '';
     return '<div class="row">'
       + '<div class="row-main">'
-      + '<div class="row-title">' + escapeHtml(name) + '</div>'
+      + '<div class="row-title">' + tag + escapeHtml(name) + '</div>'
       + '<div class="row-sub">' + escapeHtml(e.date) + ' · ' + escapeHtml(e.site) + '</div>'
       + '</div>'
       + '<div class="row-right">'
@@ -787,7 +1055,27 @@ input::placeholder, textarea::placeholder {
       + '</div></div>';
   }
 
+  function calExpRowHtml(e, isDup) {
+    var name = expDisplayName(e, true);
+    var tag = '';
+    if (e.unparsed) tag = '<span class="tag tag-wait">금액 확인 필요</span>';
+    else if (isDup) tag = '<span class="tag tag-ok">앱 입력과 동일</span>';
+    var sub = String(e.date || '') + ' · ' + String(e.site || '');
+    if (e.unparsed && e.raw) sub += ' · ' + e.raw;
+    var amountText = e.unparsed ? '—' : (fmt(e.amount) + '원');
+    return '<div class="row">'
+      + '<div class="row-main">'
+      + '<div class="row-title">' + tag + escapeHtml(name) + '</div>'
+      + '<div class="row-sub">' + escapeHtml(sub) + '</div>'
+      + '</div>'
+      + '<div class="row-right"><span class="row-amount">' + amountText + '</span></div>'
+      + '</div>';
+  }
+
   function renderExpenses() {
+    var calExpenses = calData.expenses || [];
+    var matches = computeExpenseMatches(calExpenses);
+
     // 현장 자동완성
     var sites = getSites();
     document.getElementById('siteList').innerHTML = sites.map(function (s) {
@@ -798,51 +1086,80 @@ input::placeholder, textarea::placeholder {
       selectedSite = 'ALL';
     }
 
+    // 합산 대상: 로컬 지출 + 캘린더 지출 중 로컬과 겹치지 않는 것
+    var combinedAll = expenses.slice();
+    calExpenses.forEach(function (c, ci) {
+      if (!matches.cal[ci]) combinedAll.push(c);
+    });
+
     // 탭 배지
     var expBadge = document.getElementById('expBadge');
-    expBadge.textContent = expenses.length;
-    expBadge.hidden = expenses.length === 0;
+    expBadge.textContent = combinedAll.length;
+    expBadge.hidden = combinedAll.length === 0;
 
-    // 현장 필터 칩
+    // 현장 필터 칩 (+ 현장 추가)
     var chipsEl = document.getElementById('siteFilterChips');
     var chipsHtml = '<button type="button" class="chip ' + (selectedSite === 'ALL' ? 'active' : '') + '" data-site="ALL">전체</button>'
       + sites.map(function (s) {
         return '<button type="button" class="chip ' + (selectedSite === s ? 'active' : '') + '" data-site="' + escapeHtml(s) + '">' + escapeHtml(s) + '</button>';
-      }).join('');
+      }).join('')
+      + '<button type="button" class="chip chip-add" id="openAddSiteBtn">+ 현장 추가</button>';
     chipsEl.innerHTML = chipsHtml;
-    chipsEl.querySelectorAll('.chip').forEach(function (c) {
+    chipsEl.querySelectorAll('.chip[data-site]').forEach(function (c) {
       c.addEventListener('click', function () {
         selectedSite = c.getAttribute('data-site');
+        if (selectedSite !== 'ALL') {
+          document.getElementById('expSite').value = selectedSite;
+        }
         document.getElementById('expCalGroups').innerHTML = '';
         renderExpenses();
       });
     });
+    var openAddBtn = document.getElementById('openAddSiteBtn');
+    if (openAddBtn) {
+      openAddBtn.addEventListener('click', function () {
+        var box = document.getElementById('addSiteBox');
+        box.hidden = false;
+        document.getElementById('newSiteName').focus();
+      });
+    }
 
-    var list = filteredExpenses();
+    var list = filteredLocalExpenses();
+    var combined = (selectedSite === 'ALL')
+      ? combinedAll
+      : combinedAll.filter(function (e) { return e.site === selectedSite; });
 
-    // 합계/통계
-    var totals = { '자재': 0, '인건비': 0, '식비': 0, '운반': 0, '장비': 0, '기타': 0 };
+    // 합계/통계 (로컬 + 캘린더, 겹치는 항목은 한 번만)
+    var totals = { '자재': 0, '인건비': 0, '식비': 0, '운반': 0, '장비': 0, '기타': 0, '운반/장비': 0 };
     var total = 0;
-    list.forEach(function (e) {
+    combined.forEach(function (e) {
       var amt = Number(e.amount) || 0;
       total += amt;
-      if (totals[e.category] == null) totals['기타'] += amt;
-      else totals[e.category] += amt;
+      var cat = e.category || '기타';
+      if (totals[cat] == null) totals['기타'] += amt;
+      else totals[cat] += amt;
     });
     document.getElementById('sumTitle').textContent = selectedSite === 'ALL' ? '전체 지출 합계' : selectedSite + ' 합계';
     document.getElementById('heroTotal').textContent = fmt(total);
-    document.getElementById('expCount').textContent = list.length + '건';
+    document.getElementById('expCount').textContent = combined.length + '건';
     CATS.forEach(function (c) {
       document.getElementById(SUM_IDS[c]).textContent = fmt(totals[c]);
     });
+    var extraBox = document.getElementById('boxMoveEquip');
+    extraBox.hidden = totals['운반/장비'] === 0;
+    if (totals['운반/장비'] !== 0) {
+      document.getElementById('sumMoveEquip').textContent = fmt(totals['운반/장비']);
+    }
 
-    // 목록
-    document.getElementById('listMeta').textContent = list.length + '건 · ' + fmt(total) + '원';
+    // 로컬에 입력한 지출 목록
+    var localTotal = 0;
+    list.forEach(function (e) { localTotal += Number(e.amount) || 0; });
+    document.getElementById('listMeta').textContent = list.length + '건 · ' + fmt(localTotal) + '원';
     var listEl = document.getElementById('expList');
     if (list.length === 0) {
       listEl.innerHTML = '<div class="empty">' + (expenses.length === 0 ? '아직 입력한 지출이 없어요. 위에서 첫 지출을 추가해 보세요.' : '이 현장에 입력한 지출이 없어요.') + '</div>';
     } else {
-      listEl.innerHTML = list.map(expRowHtml).join('');
+      listEl.innerHTML = list.map(function (e) { return expRowHtml(e, !!matches.local[e.id]); }).join('');
     }
     listEl.querySelectorAll('[data-del-exp]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -854,6 +1171,38 @@ input::placeholder, textarea::placeholder {
         showToast('지출을 삭제했어요');
       });
     });
+
+    // 캘린더에 등록된 지출 목록
+    var calFilteredIdx = [];
+    calExpenses.forEach(function (c, ci) {
+      if (selectedSite !== 'ALL' && c.site !== selectedSite) return;
+      calFilteredIdx.push(ci);
+    });
+    var syncedListEl = document.getElementById('syncedExpList');
+    var syncedMetaEl = document.getElementById('syncedExpMeta');
+    if (!hasCalendarBridge) {
+      syncedMetaEl.textContent = '없음';
+      syncedListEl.innerHTML = '<div class="empty">이 기능은 다온 앱(안드로이드)에서 동작해요.</div>';
+    } else if (!calData.hasPermission) {
+      syncedMetaEl.textContent = '권한 필요';
+      syncedListEl.innerHTML = '<div class="empty">위의 캘린더 동기화 허용하기를 누르면 캘린더에 등록된 지출을 여기에 표시해요.</div>';
+    } else if (!calData.ok) {
+      syncedMetaEl.textContent = '오류';
+      syncedListEl.innerHTML = '<div class="empty">캘린더를 읽지 못했어요. 새로고침을 눌러 다시 시도해 주세요.</div>';
+    } else if (calFilteredIdx.length === 0) {
+      syncedMetaEl.textContent = '0건';
+      var emptyMsg = calExpenses.length === 0
+        ? (calData.expenseCalendarFound ? '캘린더에서 찾은 지출 이벤트가 없어요.' : '제목이나 메모에 지출이 들어간 일정을 찾지 못했어요.')
+        : '이 현장에 등록된 캘린더 지출이 없어요.';
+      syncedListEl.innerHTML = '<div class="empty">' + escapeHtml(emptyMsg) + '</div>';
+    } else {
+      var calSum = 0;
+      calFilteredIdx.forEach(function (ci) { calSum += Number(calExpenses[ci].amount) || 0; });
+      syncedMetaEl.textContent = calFilteredIdx.length + '건 · ' + fmt(calSum) + '원';
+      syncedListEl.innerHTML = calFilteredIdx.map(function (ci) {
+        return calExpRowHtml(calExpenses[ci], !!matches.cal[ci]);
+      }).join('');
+    }
   }
 
   // ---- 지출 → 캘린더 -----------------------------------------------------
@@ -905,7 +1254,7 @@ input::placeholder, textarea::placeholder {
   }
 
   function onSendExpCal() {
-    var list = filteredExpenses();
+    var list = filteredLocalExpenses();
     if (list.length === 0) {
       showToast('보낼 지출 내역이 없어요');
       return;
@@ -936,14 +1285,14 @@ input::placeholder, textarea::placeholder {
 
   // ---- 메모 복사 / CSV 공유 ----------------------------------------------
   function buildMemoText() {
-    var list = filteredExpenses().slice().sort(function (a, b) {
+    var list = filteredLocalExpenses().slice().sort(function (a, b) {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
       return (a.ts || 0) - (b.ts || 0);
     });
     var lines = ['[다온 현장 지출 내역]'];
     var total = 0;
-    list.forEach(function (e) {
-      if (list.indexOf(e) === 0) lines.push('');
+    list.forEach(function (e, i) {
+      if (i === 0) lines.push('');
       lines.push(e.date + ' · ' + e.site);
       var body = e.category + (e.detail && e.detail !== e.category ? ' ' + e.detail : '');
       lines.push('- ' + body + ' ' + fmt(e.amount) + '원');
@@ -955,7 +1304,7 @@ input::placeholder, textarea::placeholder {
   }
 
   function onCopyMemo() {
-    if (filteredExpenses().length === 0) {
+    if (filteredLocalExpenses().length === 0) {
       showToast('복사할 지출 내역이 없어요');
       return;
     }
@@ -981,7 +1330,7 @@ input::placeholder, textarea::placeholder {
   }
 
   function buildCsv() {
-    var list = filteredExpenses().slice().sort(function (a, b) {
+    var list = filteredLocalExpenses().slice().sort(function (a, b) {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
       return (a.ts || 0) - (b.ts || 0);
     });
@@ -994,7 +1343,7 @@ input::placeholder, textarea::placeholder {
   }
 
   function onShareCsv() {
-    if (filteredExpenses().length === 0) {
+    if (filteredLocalExpenses().length === 0) {
       showToast('공유할 지출 내역이 없어요');
       return;
     }
@@ -1006,11 +1355,15 @@ input::placeholder, textarea::placeholder {
   }
 
   // ---- 일정 --------------------------------------------------------------
-  function schRowHtml(s) {
+  function calScheduleKey(s) {
+    return String(s.date || '') + '|' + String(s.start_time != null ? s.start_time : (s.start || '')) + '|' + String(s.summary != null ? s.summary : (s.title || '')).trim();
+  }
+
+  function schRowHtml(s, onCal) {
     var timeText = (s.start || '') + (s.end ? ' ~ ' + s.end : '');
-    var sent = s.sentAt
-      ? '<span class="tag tag-ok">캘린더로 보냄</span>'
-      : '';
+    var sent = onCal
+      ? '<span class="tag tag-ok">캘린더에 있음</span>'
+      : (s.sentAt ? '<span class="tag tag-ok">캘린더로 보냄</span>' : '');
     return '<div class="row row-col">'
       + '<div class="row-top">'
       + '<div class="row-main">'
@@ -1029,6 +1382,9 @@ input::placeholder, textarea::placeholder {
     schBadge.textContent = schedules.length;
     schBadge.hidden = schedules.length === 0;
 
+    var calKeys = {};
+    calData.schedules.forEach(function (s) { calKeys[calScheduleKey(s)] = true; });
+
     var list = schedules.slice().sort(function (a, b) {
       if (a.date !== b.date) return a.date < b.date ? 1 : -1;
       return (b.ts || 0) - (a.ts || 0);
@@ -1038,50 +1394,101 @@ input::placeholder, textarea::placeholder {
     var listEl = document.getElementById('schList');
     if (list.length === 0) {
       listEl.innerHTML = '<div class="empty">저장한 일정이 없어요. 위에서 첫 일정을 추가해 보세요.</div>';
+    } else {
+      listEl.innerHTML = list.map(function (s) {
+        var onCal = !!calKeys[calScheduleKey({ date: s.date, start_time: s.start, summary: s.title })];
+        return schRowHtml(s, onCal);
+      }).join('');
+
+      listEl.querySelectorAll('[data-del-sch]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var id = btn.getAttribute('data-del-sch');
+          schedules = schedules.filter(function (s) { return s.id !== id; });
+          saveSchedules();
+          renderSchedules();
+          showToast('일정을 삭제했어요');
+        });
+      });
+
+      listEl.querySelectorAll('[data-cal-sch]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var id = btn.getAttribute('data-cal-sch');
+          var s = schedules.filter(function (x) { return x.id === id; })[0];
+          if (!s) return;
+          if (!hasBridge) {
+            showToast('이 기능은 다온 앱(안드로이드)에서 동작해요');
+            return;
+          }
+          var start = toMillis(s.date, s.start);
+          var end = toMillis(s.date, s.end);
+          if (!start) { showToast('날짜를 확인해 주세요'); return; }
+          if (end <= start) end = start + 60 * 60 * 1000;
+          bridge.addCalendarEvent(
+            s.title,
+            start,
+            end,
+            s.location || '',
+            s.memo || '',
+            60
+          );
+          s.sentAt = Date.now();
+          saveSchedules();
+          renderSchedules();
+          showToast('캘린더 앱을 열었어요. 저장을 눌러 주세요.');
+        });
+      });
+    }
+
+    // 다가오는 일정 (폰 캘린더)
+    var syncedListEl = document.getElementById('syncedSchList');
+    var syncedMetaEl = document.getElementById('syncedSchMeta');
+    if (!hasCalendarBridge) {
+      syncedMetaEl.textContent = '없음';
+      syncedListEl.innerHTML = '<div class="empty">이 기능은 다온 앱(안드로이드)에서 동작해요.</div>';
+    } else if (!calData.hasPermission) {
+      syncedMetaEl.textContent = '권한 필요';
+      syncedListEl.innerHTML = '<div class="empty">위의 캘린더 동기화 허용하기를 누르면 다가오는 일정을 여기에 표시해요.</div>';
+    } else if (!calData.ok) {
+      syncedMetaEl.textContent = '오류';
+      syncedListEl.innerHTML = '<div class="empty">캘린더를 읽지 못했어요. 새로고침을 눌러 다시 시도해 주세요.</div>';
+    } else if (calData.schedules.length === 0) {
+      syncedMetaEl.textContent = '0건';
+      syncedListEl.innerHTML = '<div class="empty">다가오는 일정이 없어요.</div>';
+    } else {
+      syncedMetaEl.textContent = calData.schedules.length + '건';
+      syncedListEl.innerHTML = calData.schedules.map(function (s) {
+        var t = s.start_time ? (s.start_time + (s.end_time ? ' ~ ' + s.end_time : '')) : '종일';
+        var sub = String(s.date || '') + ' · ' + t + (s.location ? ' · ' + s.location : '');
+        return '<div class="row">'
+          + '<div class="row-main">'
+          + '<div class="row-title">' + escapeHtml(s.summary) + '</div>'
+          + '<div class="row-sub">' + escapeHtml(sub) + '</div>'
+          + (s.description ? '<div class="row-sub">' + escapeHtml(s.description) + '</div>' : '')
+          + '</div></div>';
+      }).join('');
+    }
+  }
+
+  function renderSyncStatus() {
+    var banner = document.getElementById('permBanner');
+    var status = document.getElementById('syncStatus');
+    if (!hasCalendarBridge) {
+      banner.hidden = true;
+      status.textContent = '이 폰에만 저장 · 인터넷 없이 동작';
       return;
     }
-    listEl.innerHTML = list.map(schRowHtml).join('');
-
-    listEl.querySelectorAll('[data-del-sch]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = btn.getAttribute('data-del-sch');
-        schedules = schedules.filter(function (s) { return s.id !== id; });
-        saveSchedules();
-        renderSchedules();
-        showToast('일정을 삭제했어요');
-      });
-    });
-
-    listEl.querySelectorAll('[data-cal-sch]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var id = btn.getAttribute('data-cal-sch');
-        var s = schedules.filter(function (x) { return x.id === id; })[0];
-        if (!s) return;
-        if (!hasBridge) {
-          showToast('이 기능은 다온 앱(안드로이드)에서 동작해요');
-          return;
-        }
-        var start = toMillis(s.date, s.start);
-        var end = toMillis(s.date, s.end);
-        if (!start) { showToast('날짜를 확인해 주세요'); return; }
-        if (end <= start) end = start + 60 * 60 * 1000;
-        bridge.addCalendarEvent(
-          s.title,
-          start,
-          end,
-          s.location || '',
-          s.memo || '',
-          60
-        );
-        s.sentAt = Date.now();
-        saveSchedules();
-        renderSchedules();
-        showToast('캘린더 앱을 열었어요. 저장을 눌러 주세요.');
-      });
-    });
+    banner.hidden = calData.hasPermission;
+    if (!calData.hasPermission) {
+      status.textContent = '캘린더 동기화 허용 전 · 이 폰에만 저장';
+    } else if (calData.ok) {
+      status.textContent = '폰 캘린더와 동기화됨' + (lastSyncAt ? ' · ' + hhmm(lastSyncAt) : '');
+    } else {
+      status.textContent = '캘린더를 읽지 못했어요' + (lastSyncAt ? ' · ' + hhmm(lastSyncAt) : '');
+    }
   }
 
   function renderAll() {
+    renderSyncStatus();
     renderExpenses();
     renderSchedules();
   }
@@ -1181,11 +1588,86 @@ input::placeholder, textarea::placeholder {
     showToast('일정을 저장했어요. 목록에서 캘린더로 등록할 수 있어요.');
   });
 
+  // 현장 추가 (+ 현장 추가)
+  document.getElementById('saveSiteBtn').addEventListener('click', function () {
+    var input = document.getElementById('newSiteName');
+    var name = input.value.trim();
+    if (!name) { showToast('현장명을 입력해 주세요'); return; }
+    if (customSites.indexOf(name) === -1) {
+      customSites.push(name);
+      saveCustomSites();
+    }
+    selectedSite = name;
+    document.getElementById('expSite').value = name;
+    input.value = '';
+    document.getElementById('addSiteBox').hidden = true;
+    document.getElementById('expCalGroups').innerHTML = '';
+    renderExpenses();
+    showToast(name + ' 현장을 추가했어요');
+  });
+  document.getElementById('newSiteName').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      document.getElementById('saveSiteBtn').click();
+    }
+  });
+  document.getElementById('cancelSiteBtn').addEventListener('click', function () {
+    document.getElementById('newSiteName').value = '';
+    document.getElementById('addSiteBox').hidden = true;
+  });
+
   document.getElementById('sendExpCalBtn').addEventListener('click', onSendExpCal);
   document.getElementById('copyMemoBtn').addEventListener('click', onCopyMemo);
   document.getElementById('shareCsvBtn').addEventListener('click', onShareCsv);
 
-  renderAll();
+  // 캘린더 새로고침 / 권한 허용
+  document.getElementById('refreshBtn').addEventListener('click', function () {
+    if (!hasCalendarBridge) {
+      showToast('이 기능은 다온 앱(안드로이드)에서 동작해요');
+      return;
+    }
+    if (!calData.hasPermission) {
+      try {
+        if (typeof bridge.requestCalendarSync === 'function') bridge.requestCalendarSync();
+        else if (typeof bridge.requestCalendarPermission === 'function') bridge.requestCalendarPermission();
+        else syncFromCalendar(true);
+      } catch (e) {
+        showToast('캘린더 권한을 요청하지 못했어요');
+      }
+      return;
+    }
+    syncFromCalendar(true);
+  });
+
+  document.getElementById('permBtn').addEventListener('click', function () {
+    if (!hasCalendarBridge) return;
+    try {
+      if (typeof bridge.requestCalendarSync === 'function') bridge.requestCalendarSync();
+      else if (typeof bridge.requestCalendarPermission === 'function') bridge.requestCalendarPermission();
+    } catch (e) {
+      showToast('캘린더 권한을 요청하지 못했어요');
+    }
+  });
+
+  // 네이티브(Android)에서 권한 허용 직후 · 앱 복귀 시 호출하는 콜백
+  window.onCalendarSynced = function (json) {
+    var ok = applyCalendarData(json);
+    if (Date.now() - pageStartAt < 1200) return;
+    if (!calData.hasPermission) showToast('캘린더 동기화 권한이 필요해요');
+    else if (ok) showToast('캘린더를 동기화했어요');
+    else showToast('캘린더를 읽지 못했어요');
+  };
+
+  window.onNativeResume = function () {
+    if (hasCalendarBridge) syncFromCalendar(false);
+  };
+
+  // 앱 열기 시 자동으로 캘린더 데이터를 불러옵니다.
+  if (hasCalendarBridge) {
+    syncFromCalendar(false);
+  } else {
+    renderAll();
+  }
 })();
 </script>
 </body>

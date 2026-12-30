@@ -1,34 +1,70 @@
 package com.daonhaus.field
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.CalendarContract
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+private data class CalendarInfo(val id: Long, val name: String)
+
+private data class ParsedWithEvent(val id: String, val item: ExpenseMemoParser.ExpenseItem)
+
+private data class ScheduleRow(
+    val id: String,
+    val date: String,
+    val startTime: String,
+    val endTime: String,
+    val summary: String,
+    val location: String,
+    val description: String
+)
 
 /**
  * 다온 현장 일정·지출 — 단일 WebView 앱.
  *
  * assets/index.html 이 화면과 로컬 저장(localStorage)을 담당하고,
- * 이 액티비티는 캘린더 앱 호출 · 공유 시트 · 클립보드 복사만 브리지로 제공합니다.
- * 네트워크 권한은 사용하지 않습니다.
+ * 이 액티비티는 캘린더 앱 호출 · 공유 시트 · 클립보드 복사 · 폰 캘린더 읽기(READ_CALENDAR)를
+ * 브리지로 제공합니다. 인터넷 권한은 사용하지 않습니다.
  */
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        private const val REQ_READ_CALENDAR = 4201
+        private const val PREFS_NAME = "daon_field_prefs"
+        private const val KEY_PERM_ASKED = "calendar_permission_asked"
+        private const val DAY_MS = 24L * 60L * 60L * 1000L
+        private const val EXPENSE_DAYS_BACK = 90L
+        private const val UPCOMING_DAYS_AHEAD = 60L
+    }
+
     private lateinit var webView: WebView
+    private var pageLoaded = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +91,12 @@ class MainActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 return true
             }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                pageLoaded = true
+                autoCheckCalendarPermission()
+            }
         }
 
         applySystemBars()
@@ -71,6 +113,19 @@ class MainActivity : AppCompatActivity() {
         webView.saveState(outState)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // 앱으로 돌아올 때마다 캘린더를 다시 읽어 화면을 갱신하도록 JS에 알립니다.
+        if (pageLoaded) {
+            webView.post {
+                webView.evaluateJavascript(
+                    "window.onNativeResume && window.onNativeResume();",
+                    null
+                )
+            }
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applySystemBars()
@@ -80,6 +135,22 @@ class MainActivity : AppCompatActivity() {
         webView.removeJavascriptInterface("AndroidBridge")
         webView.destroy()
         super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_READ_CALENDAR) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                toast("캘린더 권한을 허용해야 캘린더의 지출·일정을 불러올 수 있어요")
+            }
+            // 허용 여부와 관계없이 최신 상태(hasPermission 포함)를 JS로 보내 배너/목록을 갱신합니다.
+            pushCalendarDataToJs()
+        }
     }
 
     /** 다크/라이트 모드에 맞춰 상태바·내비게이션 바 색과 아이콘 명암을 맞춥니다. */
@@ -103,6 +174,344 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(message: String) {
         Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+    }
+
+    // ---- 캘린더 권한 -------------------------------------------------------
+
+    private fun hasCalendarPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    /** 앱 실행 직후: 이미 허용됐으면 데이터를 밀어 주고, 처음 한 번은 권한 팝업을 요청합니다. */
+    private fun autoCheckCalendarPermission() {
+        if (hasCalendarPermission()) {
+            pushCalendarDataToJs()
+            return
+        }
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_PERM_ASKED, false)) {
+            requestCalendarPermissionFlow(fromUserAction = false)
+        } else {
+            // 이미 한 번 거절한 경우: 자동으로 다시 묻지 않고 화면 배너로 안내합니다.
+            pushCalendarDataToJs()
+        }
+    }
+
+    /** 권한 요청 → 불가(다시 묻지 않음) 상태면 앱 설정 화면으로 안내. UI 스레드에서 호출. */
+    private fun requestCalendarPermissionFlow(fromUserAction: Boolean) {
+        if (hasCalendarPermission()) {
+            pushCalendarDataToJs()
+            return
+        }
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val askedBefore = prefs.getBoolean(KEY_PERM_ASKED, false)
+        val canAskAgain = ActivityCompat.shouldShowRequestPermissionRationale(
+            this,
+            Manifest.permission.READ_CALENDAR
+        )
+        if (fromUserAction && askedBefore && !canAskAgain) {
+            toast("설정에서 캘린더 권한을 켜 주세요")
+            try {
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            } catch (e: Exception) {
+                // 설정 화면을 열지 못하면 아무것도 하지 않습니다.
+            }
+            return
+        }
+        prefs.edit().putBoolean(KEY_PERM_ASKED, true).apply()
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.READ_CALENDAR),
+            REQ_READ_CALENDAR
+        )
+    }
+
+    /** 캘린더를 읽어 JSON 문자열로 만든 뒤 window.onCalendarSynced(json) 로 JS에 전달합니다. */
+    private fun pushCalendarDataToJs() {
+        if (!pageLoaded) return
+        Thread {
+            val json = buildCalendarJson()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val js = "window.onCalendarSynced && window.onCalendarSynced(" +
+                    JSONObject.quote(json) + ");"
+                webView.evaluateJavascript(js, null)
+            }
+        }.start()
+    }
+
+    // ---- 캘린더 읽기 -------------------------------------------------------
+
+    private fun formatDate(millis: Long, allDay: Boolean): String {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.KOREA)
+        // 종일 일정은 CalendarContract 규약대로 UTC 자정 기준으로 저장됩니다.
+        fmt.timeZone = if (allDay) TimeZone.getTimeZone("UTC") else TimeZone.getDefault()
+        return fmt.format(Date(millis))
+    }
+
+    private fun formatTime(millis: Long): String {
+        val fmt = SimpleDateFormat("HH:mm", Locale.KOREA)
+        fmt.timeZone = TimeZone.getDefault()
+        return fmt.format(Date(millis))
+    }
+
+    private fun isBirthdayCalendarName(name: String): Boolean {
+        val lower = name.lowercase(Locale.ROOT)
+        return name.contains("생일") || lower.contains("birthday")
+    }
+
+    /**
+     * 폰 캘린더를 읽어 JSON 문자열을 반환합니다.
+     * 반환 필드: ok, hasPermission, expenseCalendarFound, expenses[], schedules[], sites[]
+     * 어떤 예외가 나도 앱이 튕기지 않도록 항상 JSON({ok:false, error:...})을 돌려줍니다.
+     */
+    private fun buildCalendarJson(): String {
+        val root = JSONObject()
+        var hasPerm = false
+        try {
+            hasPerm = hasCalendarPermission()
+            root.put("ok", true)
+            root.put("hasPermission", hasPerm)
+            root.put("expenseCalendarFound", false)
+            val expensesOut = JSONArray()
+            val schedulesOut = JSONArray()
+            val sitesOut = JSONArray()
+
+            if (!hasPerm) {
+                root.put("expenses", expensesOut)
+                root.put("schedules", schedulesOut)
+                root.put("sites", sitesOut)
+                return root.toString()
+            }
+
+            val nowMillis = System.currentTimeMillis()
+            val beginMillis = nowMillis - EXPENSE_DAYS_BACK * DAY_MS
+            val endMillis = nowMillis + UPCOMING_DAYS_AHEAD * DAY_MS
+
+            val todayCal = Calendar.getInstance()
+            todayCal.set(Calendar.HOUR_OF_DAY, 0)
+            todayCal.set(Calendar.MINUTE, 0)
+            todayCal.set(Calendar.SECOND, 0)
+            todayCal.set(Calendar.MILLISECOND, 0)
+            val startOfTodayMillis = todayCal.timeInMillis
+            val todayStr = formatDate(nowMillis, false)
+
+            // 1) 보이는 캘린더 목록
+            val calendars = ArrayList<CalendarInfo>()
+            val calProjection = arrayOf(
+                CalendarContract.Calendars._ID,
+                CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
+            )
+            contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                calProjection,
+                CalendarContract.Calendars.VISIBLE + " = 1",
+                null,
+                null
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val name = c.getString(1) ?: ""
+                    val access = c.getInt(2)
+                    if (access >= CalendarContract.Calendars.CAL_ACCESS_READ) {
+                        calendars.add(CalendarInfo(id, name))
+                    }
+                }
+            }
+
+            val eventProjection = arrayOf(
+                CalendarContract.Events._ID,
+                CalendarContract.Events.TITLE,
+                CalendarContract.Events.DESCRIPTION,
+                CalendarContract.Events.DTSTART,
+                CalendarContract.Events.DTEND,
+                CalendarContract.Events.ALL_DAY,
+                CalendarContract.Events.EVENT_LOCATION
+            )
+            val notDeleted = "IFNULL(${CalendarContract.Events.DELETED},0) != 1 " +
+                "AND ${CalendarContract.Events.STATUS} != ${CalendarContract.Events.STATUS_CANCELED}"
+
+            val siteSet = LinkedHashSet<String>()
+            val parsedList = ArrayList<ParsedWithEvent>()
+            var expenseCalendarFound = false
+
+            fun readExpenseEvents(cursorHolder: android.database.Cursor?) {
+                cursorHolder?.use { c ->
+                    while (c.moveToNext()) {
+                        val evId = c.getLong(0)
+                        val title = c.getString(1) ?: ""
+                        val desc = c.getString(2) ?: ""
+                        val dtStart = if (c.isNull(3)) 0L else c.getLong(3)
+                        val allDay = c.getInt(5) == 1
+                        val dateStr = if (dtStart > 0L) formatDate(dtStart, allDay) else ""
+                        val res = ExpenseMemoParser.parse(title, desc, dateStr)
+                        if (res.site.isNotEmpty() && siteSet.add(res.site)) {
+                            // 사이트 목록만 따로 모읍니다.
+                        }
+                        res.items.forEachIndexed { idx, item ->
+                            parsedList.add(ParsedWithEvent("$evId#$idx", item))
+                        }
+                    }
+                }
+            }
+
+            // 2) 지출 이벤트: 이름에 '현장 지출'이 들어간 캘린더 우선
+            val expenseCalendar = calendars.firstOrNull { it.name.contains("현장 지출") }
+            if (expenseCalendar != null) {
+                expenseCalendarFound = true
+                val selection = "$notDeleted AND ${CalendarContract.Events.CALENDAR_ID} = ? " +
+                    "AND ${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
+                val args = arrayOf(
+                    expenseCalendar.id.toString(),
+                    beginMillis.toString(),
+                    endMillis.toString()
+                )
+                readExpenseEvents(
+                    contentResolver.query(
+                        CalendarContract.Events.CONTENT_URI,
+                        eventProjection,
+                        selection,
+                        args,
+                        "${CalendarContract.Events.DTSTART} ASC"
+                    )
+                )
+            } else if (calendars.isNotEmpty()) {
+                // 3) 없으면 보이는 캘린더 전체에서 제목/메모에 '지출'이 들어간 이벤트 검색
+                val ids = calendars.joinToString(",") { it.id.toString() }
+                val selection = "$notDeleted AND ${CalendarContract.Events.CALENDAR_ID} IN ($ids) " +
+                    "AND ${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ? " +
+                    "AND (${CalendarContract.Events.TITLE} LIKE ? OR ${CalendarContract.Events.DESCRIPTION} LIKE ?)"
+                val args = arrayOf(
+                    beginMillis.toString(),
+                    endMillis.toString(),
+                    "%지출%",
+                    "%지출%"
+                )
+                readExpenseEvents(
+                    contentResolver.query(
+                        CalendarContract.Events.CONTENT_URI,
+                        eventProjection,
+                        selection,
+                        args,
+                        "${CalendarContract.Events.DTSTART} ASC"
+                    )
+                )
+            }
+
+            // 지출 정렬: 날짜 내림차순 → 현장 내림차순 → 구분 내림차순
+            val sortedExpenses = parsedList.sortedWith(
+                compareBy<ParsedWithEvent> { it.item.date }
+                    .thenBy { it.item.site }
+                    .thenBy { it.item.category }
+                    .reversed()
+            )
+            for (pe in sortedExpenses) {
+                val o = JSONObject()
+                o.put("id", pe.id)
+                o.put("date", pe.item.date)
+                o.put("site", pe.item.site)
+                o.put("category", pe.item.category)
+                o.put("detail", pe.item.detail)
+                o.put("vendor", pe.item.vendor)
+                o.put("amount", pe.item.amount)
+                o.put("raw", pe.item.raw)
+                o.put("unparsed", pe.item.unparsed)
+                expensesOut.put(o)
+            }
+
+            // 4) 다가오는 일반 일정 (지출 이벤트 · 생일 제외)
+            val skipCalIds = HashSet<Long>()
+            if (expenseCalendar != null) skipCalIds.add(expenseCalendar.id)
+            for (cal in calendars) {
+                if (isBirthdayCalendarName(cal.name)) skipCalIds.add(cal.id)
+            }
+            val schedCalIds = calendars.filter { !skipCalIds.contains(it.id) }.map { it.id }
+            val schedList = ArrayList<ScheduleRow>()
+            if (schedCalIds.isNotEmpty()) {
+                val selection = "$notDeleted AND ${CalendarContract.Events.CALENDAR_ID} IN " +
+                    "(${schedCalIds.joinToString(",")}) " +
+                    "AND ${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
+                val args = arrayOf(startOfTodayMillis.toString(), endMillis.toString())
+                contentResolver.query(
+                    CalendarContract.Events.CONTENT_URI,
+                    eventProjection,
+                    selection,
+                    args,
+                    "${CalendarContract.Events.DTSTART} ASC"
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val evId = c.getLong(0)
+                        val title = (c.getString(1) ?: "").trim()
+                        val desc = (c.getString(2) ?: "").trim()
+                        val dtStart = if (c.isNull(3)) 0L else c.getLong(3)
+                        val dtEnd = if (c.isNull(4)) 0L else c.getLong(4)
+                        val allDay = c.getInt(5) == 1
+                        val loc = (c.getString(6) ?: "").trim()
+                        if (title.isEmpty()) continue
+                        if (title.contains("지출") || desc.contains("지출")) continue
+                        if (title.contains("생일")) continue
+                        val dateStr = if (dtStart > 0L) formatDate(dtStart, allDay) else ""
+                        if (dateStr < todayStr) continue
+                        schedList.add(
+                            ScheduleRow(
+                                id = evId.toString(),
+                                date = dateStr,
+                                startTime = if (allDay) "" else formatTime(dtStart),
+                                endTime = if (allDay || dtEnd <= 0L) "" else formatTime(dtEnd),
+                                summary = title,
+                                location = loc,
+                                description = desc
+                            )
+                        )
+                    }
+                }
+            }
+            schedList.sortWith(
+                compareBy<ScheduleRow> { it.date }
+                    .thenBy { it.startTime }
+                    .thenBy { it.summary }
+            )
+            for (s in schedList) {
+                val o = JSONObject()
+                o.put("id", s.id)
+                o.put("date", s.date)
+                o.put("start_time", s.startTime)
+                o.put("end_time", s.endTime)
+                o.put("summary", s.summary)
+                o.put("location", s.location)
+                o.put("description", s.description)
+                schedulesOut.put(o)
+            }
+
+            for (s in siteSet) sitesOut.put(s)
+
+            root.put("expenseCalendarFound", expenseCalendarFound)
+            root.put("expenses", expensesOut)
+            root.put("schedules", schedulesOut)
+            root.put("sites", sitesOut)
+            return root.toString()
+        } catch (e: Exception) {
+            return try {
+                val err = JSONObject()
+                err.put("ok", false)
+                err.put("hasPermission", hasPerm)
+                err.put("expenseCalendarFound", false)
+                err.put("expenses", JSONArray())
+                err.put("schedules", JSONArray())
+                err.put("sites", JSONArray())
+                err.put("error", (e.message ?: e.javaClass.simpleName).take(200))
+                err.toString()
+            } catch (e2: Exception) {
+                "{\"ok\":false,\"hasPermission\":false,\"expenseCalendarFound\":false," +
+                    "\"expenses\":[],\"schedules\":[],\"sites\":[],\"error\":\"calendar read failed\"}"
+            }
+        }
     }
 
     /** index.html 에서 window.AndroidBridge 로 호출하는 네이티브 기능 모음 */
@@ -177,6 +586,44 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (e: Exception) {
                     toast("복사하지 못했어요")
+                }
+            }
+        }
+
+        /** 폰 캘린더의 지출 이벤트와 다가오는 일정을 JSON 문자열로 반환합니다. */
+        @JavascriptInterface
+        fun readCalendarData(): String {
+            return try {
+                buildCalendarJson()
+            } catch (e: Exception) {
+                "{\"ok\":false,\"hasPermission\":false,\"expenseCalendarFound\":false," +
+                    "\"expenses\":[],\"schedules\":[],\"sites\":[],\"error\":\"calendar read failed\"}"
+            }
+        }
+
+        /** 캘린더 읽기 권한이 있는지 알려줍니다. */
+        @JavascriptInterface
+        fun hasCalendarPermission(): Boolean {
+            return this@MainActivity.hasCalendarPermission()
+        }
+
+        /** 캘린더 권한을 요청합니다. 이미 허용돼 있으면 최신 데이터를 JS로 보냅니다. */
+        @JavascriptInterface
+        fun requestCalendarPermission() {
+            runOnUiThread { requestCalendarPermissionFlow(fromUserAction = true) }
+        }
+
+        /**
+         * 캘린더 동기화 요청: 권한 확인 → 없으면 런타임 권한 팝업 → 허용되면
+         * window.onCalendarSynced(json) 으로 결과를 보냅니다.
+         */
+        @JavascriptInterface
+        fun requestCalendarSync() {
+            runOnUiThread {
+                if (this@MainActivity.hasCalendarPermission()) {
+                    pushCalendarDataToJs()
+                } else {
+                    requestCalendarPermissionFlow(fromUserAction = true)
                 }
             }
         }
