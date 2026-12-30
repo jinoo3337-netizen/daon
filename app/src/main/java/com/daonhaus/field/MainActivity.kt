@@ -443,6 +443,8 @@ class MainActivity : AppCompatActivity() {
                 o.put("amount", pe.item.amount)
                 o.put("raw", pe.item.raw)
                 o.put("unparsed", pe.item.unparsed)
+                o.put("pay", pe.item.pay)
+                o.put("pay_abbr", pe.item.payAbbr)
                 expensesOut.put(o)
             }
 

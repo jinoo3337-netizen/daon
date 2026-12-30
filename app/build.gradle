@@ -11,8 +11,8 @@ android {
         applicationId "com.daonhaus.field"
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName "1.1.1"
+        versionCode 4
+        versionName "1.2.0"
     }
 
     // 개인 사이드로드용 고정 서명 키.

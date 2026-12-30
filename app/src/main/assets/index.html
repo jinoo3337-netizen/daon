@@ -306,6 +306,110 @@ body {
   white-space: nowrap;
 }
 
+/* 월별 필터 · 검색 · 정렬 */
+.month-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.month-nav {
+  appearance: none;
+  border: 0;
+  background: var(--fill);
+  color: var(--text);
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0 3px;
+  transition: transform 120ms ease-out;
+}
+.month-nav:active { transform: scale(.94); }
+.month-chips { flex: 1; }
+.chip-count {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: .55;
+  margin-left: 3px;
+}
+.chip.active .chip-count { opacity: .75; }
+.chips-note {
+  font-size: 12px;
+  color: var(--quiet);
+  padding: 0 4px;
+  align-self: center;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--fill);
+  border-radius: 999px;
+  padding: 0 2px 0 14px;
+  height: 46px;
+  margin-top: 10px;
+  transition: box-shadow 120ms ease-out;
+}
+.search-row:focus-within { box-shadow: 0 0 0 2px var(--key); }
+.search-icon { font-size: 15px; line-height: 1; flex-shrink: 0; }
+.search-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  height: 44px;
+  padding: 0 4px;
+  border-radius: 0;
+  font-size: 15px;
+}
+.search-row input[type="text"]:focus { box-shadow: none; }
+.search-clear {
+  appearance: none;
+  border: 0;
+  background: var(--card);
+  color: var(--text);
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0 2px;
+}
+.search-clear[hidden] { display: none; }
+.search-clear:active { transform: scale(.94); }
+.reset-btn {
+  appearance: none;
+  border: 0;
+  background: var(--key);
+  color: var(--on-key);
+  height: 44px;
+  min-width: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 10px;
+}
+.reset-btn:active { transform: scale(.97); }
+
 /* Form */
 .form-grid {
   display: flex;
@@ -540,6 +644,30 @@ input::placeholder, textarea::placeholder {
   background: var(--card);
   color: var(--text);
 }
+.tag-pay {
+  background: var(--card);
+  color: var(--text);
+  margin-left: 4px;
+}
+.group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 4px 0;
+}
+.group-head:first-child { padding-top: 0; }
+.group-name {
+  font-size: 13px;
+  font-weight: 700;
+  min-width: 0;
+}
+.group-meta {
+  font-size: 12px;
+  color: var(--quiet);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 
 .empty {
   text-align: center;
@@ -612,7 +740,17 @@ input::placeholder, textarea::placeholder {
         <div class="stat-box"><div class="stat-label">기타</div><div class="stat-val" id="sumEtc">0</div></div>
         <div class="stat-box" id="boxMoveEquip" hidden><div class="stat-label">운반/장비</div><div class="stat-val" id="sumMoveEquip">0</div></div>
       </div>
-      <div class="chips" id="siteFilterChips" style="margin-top: 14px;"></div>
+      <div class="month-row" style="margin-top: 14px;">
+        <button type="button" class="month-nav" id="prevMonthBtn" aria-label="이전 달">‹</button>
+        <div class="chips month-chips" id="monthChips"></div>
+        <button type="button" class="month-nav" id="nextMonthBtn" aria-label="다음 달">›</button>
+      </div>
+      <div class="search-row">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input type="text" id="siteSearch" placeholder="현장·항목·결제방법 검색" aria-label="현장·항목·결제방법 검색" autocomplete="off" enterkeyhint="search">
+        <button type="button" class="search-clear" id="clearSearchBtn" aria-label="검색어 지우기" hidden>×</button>
+      </div>
+      <div class="chips" id="siteFilterChips" style="margin-top: 10px;"></div>
       <div class="add-site-box" id="addSiteBox" hidden>
         <input type="text" id="newSiteName" placeholder="새 현장명 (예: ○○아파트 101호)" autocomplete="off">
         <button type="button" class="btn-small" id="saveSiteBtn">추가</button>
@@ -648,6 +786,19 @@ input::placeholder, textarea::placeholder {
             <button type="button" class="cat-pill" data-cat="기타">기타</button>
           </div>
         </div>
+        <div class="field">
+          <label>결제방법</label>
+          <div class="cat-pills" id="payPills">
+            <button type="button" class="cat-pill active" data-pay="회사카드">회사카드</button>
+            <button type="button" class="cat-pill" data-pay="회사농협통장이체">회사농협통장이체</button>
+            <button type="button" class="cat-pill" data-pay="카카오뱅크">카카오뱅크</button>
+            <button type="button" class="cat-pill" data-pay="김진우농협">김진우농협</button>
+            <button type="button" class="cat-pill" data-pay="제주은행">제주은행</button>
+            <button type="button" class="cat-pill" data-pay="현금">현금</button>
+            <button type="button" class="cat-pill" data-pay="카카오페이">카카오페이</button>
+            <button type="button" class="cat-pill" data-pay="네이버페이">네이버페이</button>
+          </div>
+        </div>
         <div class="row-2">
           <div class="field">
             <label for="expDetail">항목 / 업체</label>
@@ -668,6 +819,12 @@ input::placeholder, textarea::placeholder {
         <h2 class="card-title">현장별 지출 내역</h2>
         <span class="card-meta" id="listMeta">0건</span>
       </div>
+      <div class="chips" id="sortChips" style="margin-bottom: 10px;" role="group" aria-label="정렬">
+        <span class="chips-note">정렬</span>
+        <button type="button" class="chip active" data-sort="date">최신순</button>
+        <button type="button" class="chip" data-sort="site">현장명순</button>
+        <button type="button" class="chip" data-sort="amount">금액순</button>
+      </div>
       <div class="list" id="expList"></div>
 
       <div class="action-grid">
@@ -677,7 +834,7 @@ input::placeholder, textarea::placeholder {
       <div class="action-stack">
         <button type="button" class="btn-primary" id="sendExpCalBtn">캘린더 지출 일정으로 보내기</button>
       </div>
-      <p class="sync-note">선택한 현장의 지출을 날짜별로 묶어, 제목(현장명 지출)과 내역 메모가 채워진 캘린더 앱 추가 화면을 열어 드립니다. 캘린더 앱에서 저장을 누르면 등록됩니다.</p>
+      <p class="sync-note">선택한 현장의 지출을 날짜별로 묶어, 제목(현장명 지출)과 내역 메모가 채워진 캘린더 앱 추가 화면을 열어 드립니다. 각 줄 끝에는 결제방법 약어(회농·카뱅·진우농·제주·현·카페·네페, 회사카드는 생략)가 붙어 밤 9시 통합장부로 그대로 반영됩니다. 캘린더 앱에서 저장을 누르면 등록됩니다.</p>
       <div class="list" id="expCalGroups" style="margin-top: 10px;"></div>
     </div>
 
@@ -786,7 +943,25 @@ input::placeholder, textarea::placeholder {
   var lastSyncAt = 0;
   var pageStartAt = Date.now();
   var selectedCat = '자재';
+  var selectedPay = '회사카드';
   var selectedSite = 'ALL';
+  var selectedMonth = 'ALL';
+  var searchQuery = '';
+  var sortMode = 'date';
+  var FILTER_KEY = 'daon_field_filter_v1';
+
+  // 결제방법 8종 — 통합장부 J열과 동일. 캘린더 메모 줄 끝 약어로 오간다.
+  var PAY_METHODS = ['회사카드', '회사농협통장이체', '카카오뱅크', '김진우농협', '제주은행', '현금', '카카오페이', '네이버페이'];
+  var PAY_ABBR = {
+    '회사카드': '',
+    '회사농협통장이체': '회농',
+    '카카오뱅크': '카뱅',
+    '김진우농협': '진우농',
+    '제주은행': '제주',
+    '현금': '현',
+    '카카오페이': '카페',
+    '네이버페이': '네페'
+  };
 
   function loadList(key) {
     try {
@@ -838,6 +1013,194 @@ input::placeholder, textarea::placeholder {
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  // ---- 결제방법 ---------------------------------------------------------
+  function payName(e) {
+    var p = e && e.pay;
+    if (p && PAY_METHODS.indexOf(p) !== -1) return p;
+    var a = e && e.pay_abbr;
+    if (a) {
+      for (var k in PAY_ABBR) {
+        if (PAY_ABBR[k] && PAY_ABBR[k] === a) return k;
+      }
+    }
+    return '회사카드';
+  }
+
+  function payAbbr(name) {
+    return PAY_ABBR[name] || '';
+  }
+
+  function payBadge(e) {
+    return '<span class="tag tag-pay">' + escapeHtml(payName(e)) + '</span>';
+  }
+
+  // ---- 필터 도우미 : 월 × 검색 × 현장 칩 × 정렬 -----------------------------
+  function norm(s) {
+    return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, '');
+  }
+
+  function monthOf(dateStr) {
+    var m = String(dateStr || '').slice(0, 7);
+    return /^\d{4}-\d{2}$/.test(m) ? m : '';
+  }
+
+  function addMonths(ym, delta) {
+    var y = parseInt(ym.slice(0, 4), 10);
+    var m = parseInt(ym.slice(5, 7), 10);
+    var t = y * 12 + (m - 1) + delta;
+    var ny = Math.floor(t / 12);
+    var nm = (t % 12) + 1;
+    return ny + '-' + pad2(nm);
+  }
+
+  function daysInMonth(ym) {
+    var y = parseInt(ym.slice(0, 4), 10);
+    var m = parseInt(ym.slice(5, 7), 10);
+    return new Date(y, m, 0).getDate();
+  }
+
+  function matchesMonth(e) {
+    return selectedMonth === 'ALL' || monthOf(e.date) === selectedMonth;
+  }
+
+  function matchesQuery(e, q) {
+    if (!q) return true;
+    return norm(e.site).indexOf(q) !== -1
+      || norm(e.category).indexOf(q) !== -1
+      || norm(e.detail).indexOf(q) !== -1
+      || norm(e.vendor).indexOf(q) !== -1
+      || norm(e.raw).indexOf(q) !== -1
+      || norm(e.date).indexOf(q) !== -1
+      || norm(payName(e)).indexOf(q) !== -1
+      || norm(e.pay_abbr).indexOf(q) !== -1;
+  }
+
+  function cmpExpense(a, b) {
+    if (sortMode === 'site') {
+      var c = String(a.site || '').localeCompare(String(b.site || ''), 'ko');
+      if (c !== 0) return c;
+      if (a.date !== b.date) return String(a.date) < String(b.date) ? 1 : -1;
+      return (Number(b.ts) || 0) - (Number(a.ts) || 0);
+    }
+    if (sortMode === 'amount') {
+      var d = (Number(b.amount) || 0) - (Number(a.amount) || 0);
+      if (d !== 0) return d;
+      if (a.date !== b.date) return String(a.date) < String(b.date) ? 1 : -1;
+      return 0;
+    }
+    if (a.date !== b.date) return String(a.date) < String(b.date) ? 1 : -1;
+    return (Number(b.ts) || 0) - (Number(a.ts) || 0);
+  }
+
+  function sortExpenses(list) {
+    return list.slice().sort(cmpExpense);
+  }
+
+  // 현장명순일 때는 현장별 소계 머리말을 붙여 묶어 보여 준다.
+  function renderGrouped(items, getExp, rowHtml) {
+    if (sortMode !== 'site' || items.length === 0) return items.map(rowHtml).join('');
+    var out = '';
+    var i = 0;
+    while (i < items.length) {
+      var site = String(getExp(items[i]).site || '');
+      var j = i, cnt = 0, sum = 0;
+      while (j < items.length && String(getExp(items[j]).site || '') === site) {
+        cnt += 1;
+        sum += Number(getExp(items[j]).amount) || 0;
+        j += 1;
+      }
+      out += '<div class="group-head"><span class="group-name">' + escapeHtml(site) + '</span>'
+        + '<span class="group-meta">' + cnt + '건 · ' + fmt(sum) + '원</span></div>';
+      for (var k = i; k < j; k++) out += rowHtml(items[k]);
+      i = j;
+    }
+    return out;
+  }
+
+  function saveFilterState() {
+    try {
+      sessionStorage.setItem(FILTER_KEY, JSON.stringify({ month: selectedMonth, site: selectedSite, q: searchQuery, sort: sortMode }));
+    } catch (e) {}
+  }
+
+  function loadFilterState() {
+    try {
+      var raw = sessionStorage.getItem(FILTER_KEY);
+      if (!raw) return;
+      var o = JSON.parse(raw);
+      if (!o || typeof o !== 'object') return;
+      if (typeof o.month === 'string' && o.month) selectedMonth = o.month;
+      if (typeof o.site === 'string' && o.site) selectedSite = o.site;
+      if (typeof o.q === 'string') searchQuery = o.q;
+      if (o.sort === 'site' || o.sort === 'amount' || o.sort === 'date') sortMode = o.sort;
+    } catch (e) {}
+  }
+
+  function setSearchQuery(v) {
+    searchQuery = v;
+    var inp = document.getElementById('siteSearch');
+    if (inp && inp.value !== v) inp.value = v;
+    var clr = document.getElementById('clearSearchBtn');
+    if (clr) clr.hidden = (v === '');
+    saveFilterState();
+  }
+
+  function resetFilters() {
+    selectedMonth = 'ALL';
+    selectedSite = 'ALL';
+    setSearchQuery('');
+    document.getElementById('expCalGroups').innerHTML = '';
+    renderExpenses();
+  }
+
+  function setMonth(m) {
+    selectedMonth = m;
+    if (m !== 'ALL') {
+      var d = document.getElementById('expDate');
+      if (d && (!d.value || d.value.slice(0, 7) !== m)) {
+        d.value = m + '-' + pad2(Math.min(new Date().getDate(), daysInMonth(m)));
+      }
+    }
+    document.getElementById('expCalGroups').innerHTML = '';
+    saveFilterState();
+    renderExpenses();
+  }
+
+  function stepMonth(delta) {
+    if (selectedMonth === 'ALL') {
+      var combined = getAllCombined();
+      var months = [];
+      var seen = {};
+      combined.forEach(function (e) {
+        var m = monthOf(e.date);
+        if (m && !seen[m]) { seen[m] = true; months.push(m); }
+      });
+      months.sort().reverse();
+      setMonth(months.length ? months[0] : todayStr().slice(0, 7));
+      return;
+    }
+    setMonth(addMonths(selectedMonth, delta));
+  }
+
+  function scrollActiveChip(container) {
+    if (!container) return;
+    var active = container.querySelector('.chip.active');
+    if (!active) return;
+    var target = active.offsetLeft - (container.clientWidth - active.offsetWidth) / 2;
+    container.scrollLeft = Math.max(0, target);
+  }
+
+  // 로컬 지출 + 캘린더 지출(중복 제외) 전체
+  function getAllCombined() {
+    var calExpenses = calData.expenses || [];
+    var matches = computeExpenseMatches(calExpenses);
+    var all = expenses.slice();
+    calExpenses.forEach(function (c, ci) {
+      if (!matches.cal[ci]) all.push(c);
+    });
+    return all;
   }
 
   function manStr(amount) {
@@ -968,6 +1331,7 @@ input::placeholder, textarea::placeholder {
     return sites;
   }
 
+  // 현장 선택만 적용 (캘린더 전송 · 메모 복사 · CSV 공유용 — 기존 동작 유지)
   function filteredLocalExpenses() {
     var list = expenses.slice();
     if (selectedSite !== 'ALL') {
@@ -978,6 +1342,15 @@ input::placeholder, textarea::placeholder {
       return (b.ts || 0) - (a.ts || 0);
     });
     return list;
+  }
+
+  // 화면 목록용 (현장 × 월 × 검색 + 정렬)
+  function visibleLocalExpenses() {
+    var q = norm(searchQuery);
+    var list = filteredLocalExpenses().filter(function (e) {
+      return matchesMonth(e) && matchesQuery(e, q);
+    });
+    return sortExpenses(list);
   }
 
   // '운반'과 '장비'는 캘린더 메모에서 '운반/장비'로 한 구분으로 쓰일 수 있어 같은 묶음으로 봅니다.
@@ -1047,7 +1420,7 @@ input::placeholder, textarea::placeholder {
     return '<div class="row">'
       + '<div class="row-main">'
       + '<div class="row-title">' + tag + escapeHtml(name) + '</div>'
-      + '<div class="row-sub">' + escapeHtml(e.date) + ' · ' + escapeHtml(e.site) + '</div>'
+      + '<div class="row-sub">' + escapeHtml(e.date) + ' · ' + escapeHtml(e.site) + ' ' + payBadge(e) + '</div>'
       + '</div>'
       + '<div class="row-right">'
       + '<span class="row-amount">' + fmt(e.amount) + '원</span>'
@@ -1066,7 +1439,7 @@ input::placeholder, textarea::placeholder {
     return '<div class="row">'
       + '<div class="row-main">'
       + '<div class="row-title">' + tag + escapeHtml(name) + '</div>'
-      + '<div class="row-sub">' + escapeHtml(sub) + '</div>'
+      + '<div class="row-sub">' + escapeHtml(sub) + ' ' + payBadge(e) + '</div>'
       + '</div>'
       + '<div class="row-right"><span class="row-amount">' + amountText + '</span></div>'
       + '</div>';
@@ -1075,6 +1448,8 @@ input::placeholder, textarea::placeholder {
   function renderExpenses() {
     var calExpenses = calData.expenses || [];
     var matches = computeExpenseMatches(calExpenses);
+    var q = norm(searchQuery);
+    var filterActive = (q !== '' || selectedMonth !== 'ALL' || selectedSite !== 'ALL');
 
     // 현장 자동완성
     var sites = getSites();
@@ -1097,12 +1472,47 @@ input::placeholder, textarea::placeholder {
     expBadge.textContent = combinedAll.length;
     expBadge.hidden = combinedAll.length === 0;
 
-    // 현장 필터 칩 (+ 현장 추가)
+    // ---- 월 선택 줄: 전체 · 데이터가 있는 달 + 이전달/다음달 ----
+    var monthCounts = {};
+    var monthSet = {};
+    combinedAll.forEach(function (e) {
+      var m = monthOf(e.date);
+      if (m) { monthSet[m] = true; monthCounts[m] = (monthCounts[m] || 0) + 1; }
+    });
+    var months = Object.keys(monthSet);
+    if (selectedMonth !== 'ALL' && !monthSet[selectedMonth]) months.push(selectedMonth);
+    months.sort().reverse();
+
+    var monthChipsEl = document.getElementById('monthChips');
+    var prevMonthScroll = monthChipsEl.scrollLeft;
+    monthChipsEl.innerHTML = '<button type="button" class="chip ' + (selectedMonth === 'ALL' ? 'active' : '') + '" data-month="ALL">전체</button>'
+      + months.map(function (m) {
+        var cnt = monthCounts[m] || 0;
+        return '<button type="button" class="chip ' + (selectedMonth === m ? 'active' : '') + '" data-month="' + escapeHtml(m) + '">'
+          + escapeHtml(m) + (cnt ? '<span class="chip-count">' + cnt + '</span>' : '') + '</button>';
+      }).join('');
+    monthChipsEl.scrollLeft = prevMonthScroll;
+    monthChipsEl.querySelectorAll('.chip[data-month]').forEach(function (c) {
+      c.addEventListener('click', function () { setMonth(c.getAttribute('data-month')); });
+    });
+    if (selectedMonth !== 'ALL') scrollActiveChip(monthChipsEl);
+
+    // ---- 현장 필터 칩 (선택한 월 × 검색어로 함께 걸러짐) ----
+    var chipSites = sites.filter(function (s) {
+      if (selectedSite === s) return true;
+      var siteExp = combinedAll.filter(function (e) { return e.site === s; });
+      var inMonth = siteExp.filter(function (e) { return matchesMonth(e); });
+      if (siteExp.length > 0 && inMonth.length === 0) return false;
+      if (q && norm(s).indexOf(q) === -1 && !inMonth.some(function (e) { return matchesQuery(e, q); })) return false;
+      return true;
+    });
+
     var chipsEl = document.getElementById('siteFilterChips');
     var chipsHtml = '<button type="button" class="chip ' + (selectedSite === 'ALL' ? 'active' : '') + '" data-site="ALL">전체</button>'
-      + sites.map(function (s) {
+      + chipSites.map(function (s) {
         return '<button type="button" class="chip ' + (selectedSite === s ? 'active' : '') + '" data-site="' + escapeHtml(s) + '">' + escapeHtml(s) + '</button>';
       }).join('')
+      + (q && sites.length > 0 && chipSites.length === 0 ? '<span class="chips-note">일치하는 현장 없음</span>' : '')
       + '<button type="button" class="chip chip-add" id="openAddSiteBtn">+ 현장 추가</button>';
     chipsEl.innerHTML = chipsHtml;
     chipsEl.querySelectorAll('.chip[data-site]').forEach(function (c) {
@@ -1112,6 +1522,7 @@ input::placeholder, textarea::placeholder {
           document.getElementById('expSite').value = selectedSite;
         }
         document.getElementById('expCalGroups').innerHTML = '';
+        saveFilterState();
         renderExpenses();
       });
     });
@@ -1124,12 +1535,12 @@ input::placeholder, textarea::placeholder {
       });
     }
 
-    var list = filteredLocalExpenses();
-    var combined = (selectedSite === 'ALL')
-      ? combinedAll
-      : combinedAll.filter(function (e) { return e.site === selectedSite; });
+    // 합계/통계 (현장 × 월 × 검색 → 로컬 + 캘린더, 겹치는 항목은 한 번만)
+    var combined = combinedAll.filter(function (e) {
+      if (selectedSite !== 'ALL' && e.site !== selectedSite) return false;
+      return matchesMonth(e) && matchesQuery(e, q);
+    });
 
-    // 합계/통계 (로컬 + 캘린더, 겹치는 항목은 한 번만)
     var totals = { '자재': 0, '인건비': 0, '식비': 0, '운반': 0, '장비': 0, '기타': 0, '운반/장비': 0 };
     var total = 0;
     combined.forEach(function (e) {
@@ -1139,7 +1550,10 @@ input::placeholder, textarea::placeholder {
       if (totals[cat] == null) totals['기타'] += amt;
       else totals[cat] += amt;
     });
-    document.getElementById('sumTitle').textContent = selectedSite === 'ALL' ? '전체 지출 합계' : selectedSite + ' 합계';
+    var titleParts = [selectedMonth === 'ALL' ? '전체 지출 합계' : selectedMonth + ' 지출 합계'];
+    if (selectedSite !== 'ALL') titleParts.push(selectedSite);
+    if (searchQuery.trim()) titleParts.push('‘' + searchQuery.trim() + '’ 검색');
+    document.getElementById('sumTitle').textContent = titleParts.join(' · ');
     document.getElementById('heroTotal').textContent = fmt(total);
     document.getElementById('expCount').textContent = combined.length + '건';
     CATS.forEach(function (c) {
@@ -1151,16 +1565,28 @@ input::placeholder, textarea::placeholder {
       document.getElementById('sumMoveEquip').textContent = fmt(totals['운반/장비']);
     }
 
-    // 로컬에 입력한 지출 목록
+    // 로컬에 입력한 지출 목록 (현장 × 월 × 검색 + 정렬)
+    var list = visibleLocalExpenses();
     var localTotal = 0;
     list.forEach(function (e) { localTotal += Number(e.amount) || 0; });
     document.getElementById('listMeta').textContent = list.length + '건 · ' + fmt(localTotal) + '원';
     var listEl = document.getElementById('expList');
     if (list.length === 0) {
-      listEl.innerHTML = '<div class="empty">' + (expenses.length === 0 ? '아직 입력한 지출이 없어요. 위에서 첫 지출을 추가해 보세요.' : '이 현장에 입력한 지출이 없어요.') + '</div>';
+      if (expenses.length === 0) {
+        listEl.innerHTML = '<div class="empty">아직 입력한 지출이 없어요. 위에서 첫 지출을 추가해 보세요.</div>';
+      } else if (filterActive) {
+        listEl.innerHTML = '<div class="empty">조건에 맞는 지출이 없어요.<br><button type="button" class="reset-btn" data-reset>검색·필터 초기화</button></div>';
+      } else {
+        listEl.innerHTML = '<div class="empty">이 현장에 입력한 지출이 없어요.</div>';
+      }
     } else {
-      listEl.innerHTML = list.map(function (e) { return expRowHtml(e, !!matches.local[e.id]); }).join('');
+      listEl.innerHTML = renderGrouped(list, function (e) { return e; }, function (e) {
+        return expRowHtml(e, !!matches.local[e.id]);
+      });
     }
+    listEl.querySelectorAll('[data-reset]').forEach(function (btn) {
+      btn.addEventListener('click', function () { resetFilters(); });
+    });
     listEl.querySelectorAll('[data-del-exp]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-del-exp');
@@ -1172,12 +1598,16 @@ input::placeholder, textarea::placeholder {
       });
     });
 
-    // 캘린더에 등록된 지출 목록
-    var calFilteredIdx = [];
+    // 캘린더에 등록된 지출 목록 (현장 × 월 × 검색 + 정렬)
+    var calFiltered = [];
     calExpenses.forEach(function (c, ci) {
       if (selectedSite !== 'ALL' && c.site !== selectedSite) return;
-      calFilteredIdx.push(ci);
+      if (!matchesMonth(c)) return;
+      if (!matchesQuery(c, q)) return;
+      calFiltered.push({ ci: ci, e: c });
     });
+    calFiltered.sort(function (x, y) { return cmpExpense(x.e, y.e); });
+
     var syncedListEl = document.getElementById('syncedExpList');
     var syncedMetaEl = document.getElementById('syncedExpMeta');
     if (!hasCalendarBridge) {
@@ -1189,20 +1619,27 @@ input::placeholder, textarea::placeholder {
     } else if (!calData.ok) {
       syncedMetaEl.textContent = '오류';
       syncedListEl.innerHTML = '<div class="empty">캘린더를 읽지 못했어요. 새로고침을 눌러 다시 시도해 주세요.</div>';
-    } else if (calFilteredIdx.length === 0) {
+    } else if (calFiltered.length === 0) {
       syncedMetaEl.textContent = '0건';
-      var emptyMsg = calExpenses.length === 0
-        ? (calData.expenseCalendarFound ? '캘린더에서 찾은 지출 이벤트가 없어요.' : '제목이나 메모에 지출이 들어간 일정을 찾지 못했어요.')
-        : '이 현장에 등록된 캘린더 지출이 없어요.';
-      syncedListEl.innerHTML = '<div class="empty">' + escapeHtml(emptyMsg) + '</div>';
+      if (calExpenses.length > 0 && filterActive) {
+        syncedListEl.innerHTML = '<div class="empty">조건에 맞는 캘린더 지출이 없어요.<br><button type="button" class="reset-btn" data-reset>검색·필터 초기화</button></div>';
+      } else {
+        var emptyMsg = calExpenses.length === 0
+          ? (calData.expenseCalendarFound ? '캘린더에서 찾은 지출 이벤트가 없어요.' : '제목이나 메모에 지출이 들어간 일정을 찾지 못했어요.')
+          : '이 현장에 등록된 캘린더 지출이 없어요.';
+        syncedListEl.innerHTML = '<div class="empty">' + escapeHtml(emptyMsg) + '</div>';
+      }
     } else {
       var calSum = 0;
-      calFilteredIdx.forEach(function (ci) { calSum += Number(calExpenses[ci].amount) || 0; });
-      syncedMetaEl.textContent = calFilteredIdx.length + '건 · ' + fmt(calSum) + '원';
-      syncedListEl.innerHTML = calFilteredIdx.map(function (ci) {
-        return calExpRowHtml(calExpenses[ci], !!matches.cal[ci]);
-      }).join('');
+      calFiltered.forEach(function (x) { calSum += Number(x.e.amount) || 0; });
+      syncedMetaEl.textContent = calFiltered.length + '건 · ' + fmt(calSum) + '원';
+      syncedListEl.innerHTML = renderGrouped(calFiltered, function (x) { return x.e; }, function (x) {
+        return calExpRowHtml(x.e, !!matches.cal[x.ci]);
+      });
     }
+    syncedListEl.querySelectorAll('[data-reset]').forEach(function (btn) {
+      btn.addEventListener('click', function () { resetFilters(); });
+    });
   }
 
   // ---- 지출 → 캘린더 -----------------------------------------------------
@@ -1227,7 +1664,8 @@ input::placeholder, textarea::placeholder {
   function groupMemoLines(g) {
     var lines = g.items.map(function (e) {
       var body = e.category + (e.detail && e.detail !== e.category ? ' ' + e.detail : '');
-      return body + ' ' + manStr(e.amount);
+      var abbr = payAbbr(payName(e));
+      return body + ' ' + manStr(e.amount) + (abbr ? ' ' + abbr : '');
     });
     lines.push('');
     lines.push('합계 ' + fmt(g.total) + '원');
@@ -1308,7 +1746,7 @@ input::placeholder, textarea::placeholder {
       if (i === 0) lines.push('');
       lines.push(e.date + ' · ' + e.site);
       var body = e.category + (e.detail && e.detail !== e.category ? ' ' + e.detail : '');
-      lines.push('- ' + body + ' ' + fmt(e.amount) + '원');
+      lines.push('- ' + body + ' ' + fmt(e.amount) + '원' + ' · ' + payName(e));
       total += Number(e.amount) || 0;
     });
     lines.push('');
@@ -1347,10 +1785,10 @@ input::placeholder, textarea::placeholder {
       if (a.date !== b.date) return a.date < b.date ? -1 : 1;
       return (a.ts || 0) - (b.ts || 0);
     });
-    var rows = [['날짜', '현장', '구분', '항목/업체', '금액(원)'].map(csvCell).join(',')];
+    var rows = [['날짜', '현장', '구분', '항목/업체', '금액(원)', '결제방법'].map(csvCell).join(',')];
     list.forEach(function (e) {
       var detail = e.detail && e.detail !== e.category ? e.detail : '';
-      rows.push([e.date, e.site, e.category, detail, Math.round(Number(e.amount) || 0)].map(csvCell).join(','));
+      rows.push([e.date, e.site, e.category, detail, Math.round(Number(e.amount) || 0), payName(e)].map(csvCell).join(','));
     });
     return '\uFEFF' + rows.join('\r\n');
   }
@@ -1522,6 +1960,51 @@ input::placeholder, textarea::placeholder {
   document.getElementById('expDate').value = todayStr();
   document.getElementById('schDate').value = todayStr();
 
+  // 이전 필터·정렬 상태 복원 (앱을 다시 열면 초기화되는 sessionStorage)
+  loadFilterState();
+  document.getElementById('siteSearch').value = searchQuery;
+  document.getElementById('clearSearchBtn').hidden = searchQuery === '';
+  document.querySelectorAll('#sortChips .chip[data-sort]').forEach(function (c) {
+    c.classList.toggle('active', c.getAttribute('data-sort') === sortMode);
+  });
+
+  // 월 이전/다음
+  document.getElementById('prevMonthBtn').addEventListener('click', function () { stepMonth(-1); });
+  document.getElementById('nextMonthBtn').addEventListener('click', function () { stepMonth(1); });
+
+  // 키워드 검색 (입력 즉시 반영)
+  document.getElementById('siteSearch').addEventListener('input', function (e) {
+    setSearchQuery(e.target.value);
+    renderExpenses();
+  });
+  document.getElementById('clearSearchBtn').addEventListener('click', function () {
+    setSearchQuery('');
+    document.getElementById('siteSearch').focus();
+    renderExpenses();
+  });
+
+  // 정렬 선택 (최신순 · 현장명순 · 금액순)
+  document.querySelectorAll('#sortChips .chip[data-sort]').forEach(function (c) {
+    c.addEventListener('click', function () {
+      sortMode = c.getAttribute('data-sort');
+      document.querySelectorAll('#sortChips .chip[data-sort]').forEach(function (x) {
+        x.classList.toggle('active', x === c);
+      });
+      saveFilterState();
+      renderExpenses();
+    });
+  });
+
+  // 결제방법 선택 (8종 · 기본 회사카드)
+  document.querySelectorAll('#payPills .cat-pill').forEach(function (pill) {
+    pill.addEventListener('click', function () {
+      selectedPay = pill.getAttribute('data-pay');
+      document.querySelectorAll('#payPills .cat-pill').forEach(function (p) {
+        p.classList.toggle('active', p === pill);
+      });
+    });
+  });
+
   // 탭 전환
   document.querySelectorAll('.tab').forEach(function (tab) {
     tab.addEventListener('click', function () {
@@ -1532,10 +2015,10 @@ input::placeholder, textarea::placeholder {
   });
 
   // 구분 선택
-  document.querySelectorAll('.cat-pill').forEach(function (pill) {
+  document.querySelectorAll('#catPills .cat-pill').forEach(function (pill) {
     pill.addEventListener('click', function () {
       selectedCat = pill.getAttribute('data-cat');
-      document.querySelectorAll('.cat-pill').forEach(function (p) { p.classList.toggle('active', p === pill); });
+      document.querySelectorAll('#catPills .cat-pill').forEach(function (p) { p.classList.toggle('active', p === pill); });
     });
   });
 
@@ -1568,6 +2051,8 @@ input::placeholder, textarea::placeholder {
       category: selectedCat,
       detail: detail || selectedCat,
       amount: Math.round(man * 10000),
+      pay: selectedPay,
+      pay_abbr: payAbbr(selectedPay),
       ts: Date.now()
     });
     saveExpenses();
@@ -1577,6 +2062,11 @@ input::placeholder, textarea::placeholder {
     document.getElementById('amountHint').textContent = '입력 예: 20 → 200,000원 / 1.5 → 15,000원';
     selectedSite = site;
     document.getElementById('expCalGroups').innerHTML = '';
+    if (selectedMonth !== 'ALL' && monthOf(date) !== selectedMonth) selectedMonth = 'ALL';
+    if (!matchesQuery({ site: site, category: selectedCat, detail: detail || selectedCat, vendor: '', raw: '', date: date, pay: selectedPay, pay_abbr: payAbbr(selectedPay) }, norm(searchQuery))) {
+      setSearchQuery('');
+    }
+    saveFilterState();
     renderExpenses();
     showToast('지출을 추가했어요');
   });
@@ -1623,10 +2113,13 @@ input::placeholder, textarea::placeholder {
       saveCustomSites();
     }
     selectedSite = name;
+    if (searchQuery) setSearchQuery('');
+    if (selectedMonth !== 'ALL') selectedMonth = 'ALL';
     document.getElementById('expSite').value = name;
     input.value = '';
     document.getElementById('addSiteBox').hidden = true;
     document.getElementById('expCalGroups').innerHTML = '';
+    saveFilterState();
     renderExpenses();
     showToast(name + ' 현장을 추가했어요');
   });
