@@ -1785,15 +1785,31 @@ input::placeholder, textarea::placeholder {
       + '</div>';
   }
 
-  function callBridgeJson(method, a, b, c) {
+  function callBridgeJson(method) {
     if (!bridge || typeof bridge[method] !== 'function') return { ok: false, code: 'not_supported' };
+    // Android WebView 브리지는 Java 메서드의 인자 개수와 정확히 같아야 호출된다.
+    // 더 많거나 적게 넘기면 reflection 불일치로 예외가 나므로 인자 수별로 직접 호출한다.
+    var args = Array.prototype.slice.call(arguments, 1);
     try {
-      var raw = bridge[method](a, b, c);
+      var raw;
+      switch (args.length) {
+        case 0: raw = bridge[method](); break;
+        case 1: raw = bridge[method](args[0]); break;
+        case 2: raw = bridge[method](args[0], args[1]); break;
+        case 3: raw = bridge[method](args[0], args[1], args[2]); break;
+        case 4: raw = bridge[method](args[0], args[1], args[2], args[3]); break;
+        default: raw = bridge[method].apply(bridge, args); break;
+      }
       if (typeof raw === 'string') return JSON.parse(raw);
       return raw && typeof raw === 'object' ? raw : { ok: false };
     } catch (e) {
       return { ok: false, code: 'exception' };
     }
+  }
+
+  function bridgeErrorCode(code) {
+    var s = String(code || 'unknown');
+    return s.length > 40 ? s.slice(0, 40) : s;
   }
 
   function saveCalEditApi(container, key) {
@@ -1836,7 +1852,7 @@ input::placeholder, textarea::placeholder {
     } else if (res.code === 'line_not_found') {
       showToast('캘린더에서 그 줄을 찾지 못했어요. 새로고침 후 다시 시도해 주세요');
     } else {
-      showToast('수정하지 못했어요');
+      showToast('수정하지 못했어요 (' + bridgeErrorCode(res.code) + ')');
     }
   }
 
@@ -1859,7 +1875,7 @@ input::placeholder, textarea::placeholder {
     } else if (res.code === 'line_not_found') {
       showToast('캘린더에서 그 줄을 찾지 못했어요. 새로고침 후 다시 시도해 주세요');
     } else {
-      showToast('삭제하지 못했어요');
+      showToast('삭제하지 못했어요 (' + bridgeErrorCode(res.code) + ')');
     }
   }
 
