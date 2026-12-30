@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -38,7 +40,12 @@ private data class CalendarInfo(
     val primary: Boolean = false
 )
 
-private data class ParsedWithEvent(val id: String, val item: ExpenseMemoParser.ExpenseItem)
+private data class ParsedWithEvent(
+    val id: String,
+    val item: ExpenseMemoParser.ExpenseItem,
+    val eventId: Long,
+    val calendarId: Long
+)
 
 private data class ScheduleRow(
     val id: String,
@@ -63,6 +70,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_READ_CALENDAR = 4201
         private const val PREFS_NAME = "daon_field_prefs"
         private const val KEY_PERM_ASKED = "calendar_permission_asked"
+        private const val KEY_WRITE_ASKED = "calendar_write_permission_asked"
         private const val DAY_MS = 24L * 60L * 60L * 1000L
         private const val EXPENSE_DAYS_BACK = 90L
         private const val UPCOMING_DAYS_AHEAD = 60L
@@ -149,11 +157,22 @@ class MainActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_READ_CALENDAR) {
-            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                toast("캘린더 권한을 허용해야 캘린더의 지출·일정을 불러올 수 있어요")
+            var readGranted = hasCalendarPermission()
+            var writeGranted = hasWriteCalendarPermission()
+            for (i in permissions.indices) {
+                if (i < grantResults.size && grantResults[i] == PackageManager.PERMISSION_GRANTED) {
+                    when (permissions[i]) {
+                        Manifest.permission.READ_CALENDAR -> readGranted = true
+                        Manifest.permission.WRITE_CALENDAR -> writeGranted = true
+                    }
+                }
             }
-            // 허용 여부와 관계없이 최신 상태(hasPermission 포함)를 JS로 보내 배너/목록을 갱신합니다.
+            if (!readGranted) {
+                toast("캘린더 권한을 허용해야 캘린더의 지출·일정을 불러올 수 있어요")
+            } else if (!writeGranted) {
+                toast("캘린더 수정·삭제 권한이 없어 지출을 고치거나 지울 때 캘린더 앱으로 열어요")
+            }
+            // 허용 여부와 관계없이 최신 상태(hasPermission·hasWritePermission 포함)를 JS로 보내 배너/목록을 갱신합니다.
             pushCalendarDataToJs()
         }
     }
@@ -188,24 +207,36 @@ class MainActivity : AppCompatActivity() {
             PackageManager.PERMISSION_GRANTED
     }
 
+    private fun hasWriteCalendarPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
     /** 앱 실행 직후: 이미 허용됐으면 데이터를 밀어 주고, 처음 한 번은 권한 팝업을 요청합니다. */
     private fun autoCheckCalendarPermission() {
-        if (hasCalendarPermission()) {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val readOk = hasCalendarPermission()
+        val writeOk = hasWriteCalendarPermission()
+        if (readOk && writeOk) {
             pushCalendarDataToJs()
             return
         }
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY_PERM_ASKED, false)) {
+        if (!readOk && !prefs.getBoolean(KEY_PERM_ASKED, false)) {
             requestCalendarPermissionFlow(fromUserAction = false)
-        } else {
-            // 이미 한 번 거절한 경우: 자동으로 다시 묻지 않고 화면 배너로 안내합니다.
-            pushCalendarDataToJs()
+            return
         }
+        // v1.2.0에서 읽기만 허용하고 올라온 경우: 쓰기(수정·삭제) 권한을 한 번만 묻습니다.
+        if (readOk && !writeOk && !prefs.getBoolean(KEY_WRITE_ASKED, false)) {
+            requestCalendarPermissionFlow(fromUserAction = false)
+            return
+        }
+        // 이미 한 번 거절한 경우: 자동으로 다시 묻지 않고 화면 배너로 안내합니다.
+        pushCalendarDataToJs()
     }
 
     /** 권한 요청 → 불가(다시 묻지 않음) 상태면 앱 설정 화면으로 안내. UI 스레드에서 호출. */
     private fun requestCalendarPermissionFlow(fromUserAction: Boolean) {
-        if (hasCalendarPermission()) {
+        if (hasCalendarPermission() && hasWriteCalendarPermission()) {
             pushCalendarDataToJs()
             return
         }
@@ -214,6 +245,9 @@ class MainActivity : AppCompatActivity() {
         val canAskAgain = ActivityCompat.shouldShowRequestPermissionRationale(
             this,
             Manifest.permission.READ_CALENDAR
+        ) || ActivityCompat.shouldShowRequestPermissionRationale(
+            this,
+            Manifest.permission.WRITE_CALENDAR
         )
         if (fromUserAction && askedBefore && !canAskAgain) {
             toast("설정에서 캘린더 권한을 켜 주세요")
@@ -228,10 +262,13 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        prefs.edit().putBoolean(KEY_PERM_ASKED, true).apply()
+        prefs.edit()
+            .putBoolean(KEY_PERM_ASKED, true)
+            .putBoolean(KEY_WRITE_ASKED, true)
+            .apply()
         ActivityCompat.requestPermissions(
             this,
-            arrayOf(Manifest.permission.READ_CALENDAR),
+            arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
             REQ_READ_CALENDAR
         )
     }
@@ -272,7 +309,8 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * 폰 캘린더를 읽어 JSON 문자열을 반환합니다.
-     * 반환 필드: ok, hasPermission, expenseCalendarFound, expenses[], schedules[], sites[]
+     * 반환 필드: ok, hasPermission, hasWritePermission, expenseCalendarFound, expenses[], schedules[], sites[]
+     * 각 지출 항목에는 event_id · calendar_id · raw_line · line_index 도 들어 있습니다(수정·삭제용).
      * 어떤 예외가 나도 앱이 튕기지 않도록 항상 JSON({ok:false, error:...})을 돌려줍니다.
      */
     private fun buildCalendarJson(): String {
@@ -282,6 +320,7 @@ class MainActivity : AppCompatActivity() {
             hasPerm = hasCalendarPermission()
             root.put("ok", true)
             root.put("hasPermission", hasPerm)
+            root.put("hasWritePermission", hasWriteCalendarPermission())
             root.put("expenseCalendarFound", false)
             val expensesOut = JSONArray()
             val schedulesOut = JSONArray()
@@ -341,7 +380,8 @@ class MainActivity : AppCompatActivity() {
                 CalendarContract.Events.DTSTART,
                 CalendarContract.Events.DTEND,
                 CalendarContract.Events.ALL_DAY,
-                CalendarContract.Events.EVENT_LOCATION
+                CalendarContract.Events.EVENT_LOCATION,
+                CalendarContract.Events.CALENDAR_ID
             )
             val notDeleted = "IFNULL(${CalendarContract.Events.DELETED},0) != 1 " +
                 "AND ${CalendarContract.Events.STATUS} != ${CalendarContract.Events.STATUS_CANCELED}"
@@ -361,13 +401,14 @@ class MainActivity : AppCompatActivity() {
                         val desc = c.getString(2) ?: ""
                         val dtStart = if (c.isNull(3)) 0L else c.getLong(3)
                         val allDay = c.getInt(5) == 1
+                        val calId = if (c.isNull(7)) -1L else c.getLong(7)
                         val dateStr = if (dtStart > 0L) formatDate(dtStart, allDay) else ""
                         val res = ExpenseMemoParser.parse(title, desc, dateStr)
                         if (res.site.isNotEmpty() && siteSet.add(res.site)) {
                             // 사이트 목록만 따로 모읍니다.
                         }
                         res.items.forEachIndexed { idx, item ->
-                            parsedList.add(ParsedWithEvent("$evId#$idx", item))
+                            parsedList.add(ParsedWithEvent("$evId#$idx", item, evId, calId))
                         }
                     }
                 }
@@ -435,6 +476,10 @@ class MainActivity : AppCompatActivity() {
             for (pe in sortedExpenses) {
                 val o = JSONObject()
                 o.put("id", pe.id)
+                o.put("event_id", pe.eventId.toString())
+                o.put("calendar_id", pe.calendarId)
+                o.put("raw_line", pe.item.raw)
+                o.put("line_index", pe.item.lineIndex)
                 o.put("date", pe.item.date)
                 o.put("site", pe.item.site)
                 o.put("category", pe.item.category)
@@ -525,6 +570,7 @@ class MainActivity : AppCompatActivity() {
                 val err = JSONObject()
                 err.put("ok", false)
                 err.put("hasPermission", hasPerm)
+                err.put("hasWritePermission", false)
                 err.put("expenseCalendarFound", false)
                 err.put("expenses", JSONArray())
                 err.put("schedules", JSONArray())
@@ -578,6 +624,69 @@ class MainActivity : AppCompatActivity() {
             visibleWritable ?: hiddenWritable ?: anyMatch
         } catch (e: Exception) {
             null
+        }
+    }
+
+    // ---- 캘린더 지출 수정·삭제 (ContentResolver) ---------------------------------
+
+    private fun calendarEventUri(eventId: Long): Uri =
+        ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+
+    /** 해당 이벤트의 현재 DESCRIPTION 을 읽는다. 이벤트가 없으면 null. */
+    private fun readEventDescription(eventId: Long): String? {
+        return try {
+            contentResolver.query(
+                calendarEventUri(eventId),
+                arrayOf(CalendarContract.Events.DESCRIPTION),
+                null,
+                null,
+                null
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    if (c.isNull(0)) "" else (c.getString(0) ?: "")
+                } else {
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 브리지 응답 JSON 하나를 만든다: ok · code · event_id · remaining · total · deleted_event · new_description */
+    private fun revisionJson(
+        ok: Boolean,
+        code: String = "",
+        eventId: String = "",
+        rev: ExpenseMemoParser.DescriptionRevision? = null,
+        deletedEvent: Boolean = false
+    ): String {
+        val o = JSONObject()
+        o.put("ok", ok)
+        if (code.isNotEmpty()) o.put("code", code)
+        if (eventId.isNotEmpty()) o.put("event_id", eventId)
+        if (rev != null) {
+            o.put("remaining", rev.remaining)
+            o.put("total", rev.total)
+            o.put("deleted_event", deletedEvent)
+            if (!deletedEvent) o.put("new_description", rev.newDescription)
+        }
+        return o.toString()
+    }
+
+    private fun openCalendarEventOnUi(eventId: Long) {
+        runOnUiThread {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, calendarEventUri(eventId)))
+            } catch (e: ActivityNotFoundException) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/events/$eventId")))
+                } catch (e2: Exception) {
+                    toast("이 폰에서 캘린더 앱을 찾지 못했어요")
+                }
+            } catch (e: Exception) {
+                toast("캘린더 일정을 열지 못했어요")
+            }
         }
     }
 
@@ -706,7 +815,7 @@ class MainActivity : AppCompatActivity() {
             return try {
                 buildCalendarJson()
             } catch (e: Exception) {
-                "{\"ok\":false,\"hasPermission\":false,\"expenseCalendarFound\":false," +
+                "{\"ok\":false,\"hasPermission\":false,\"hasWritePermission\":false,\"expenseCalendarFound\":false," +
                     "\"expenses\":[],\"schedules\":[],\"sites\":[],\"error\":\"calendar read failed\"}"
             }
         }
@@ -723,6 +832,81 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { requestCalendarPermissionFlow(fromUserAction = true) }
         }
 
+        /** 캘린더 쓰기(수정·삭제) 권한이 있는지 알려줍니다. */
+        @JavascriptInterface
+        fun hasWriteCalendarPermission(): Boolean {
+            return this@MainActivity.hasWriteCalendarPermission()
+        }
+
+        /**
+         * 캘린더 지출 메모 한 줄을 고칩니다.
+         * 현재 DESCRIPTION 에서 oldLine 을 newLine 으로 바꾸고 합계를 다시 계산해 저장합니다.
+         * 반환: JSON 문자열 {ok, code?, event_id, remaining, total, deleted_event, new_description?}
+         */
+        @JavascriptInterface
+        fun updateCalendarExpenseLine(eventId: String, oldLine: String, newLine: String): String {
+            return try {
+                val id = eventId.trim().toLongOrNull()
+                    ?: return revisionJson(false, "bad_event_id", eventId)
+                if (!hasCalendarPermission() || !hasWriteCalendarPermission()) {
+                    return revisionJson(false, "permission_denied", eventId)
+                }
+                val desc = readEventDescription(id)
+                    ?: return revisionJson(false, "event_not_found", eventId)
+                val rev = ExpenseMemoParser.updateLineInDescription(desc, oldLine, newLine)
+                if (!rev.success) return revisionJson(false, rev.error, eventId)
+                val values = ContentValues().apply {
+                    put(CalendarContract.Events.DESCRIPTION, rev.newDescription)
+                }
+                val rows = contentResolver.update(calendarEventUri(id), values, null, null)
+                if (rows <= 0) return revisionJson(false, "update_failed", eventId)
+                return revisionJson(true, "", eventId, rev, deletedEvent = false)
+            } catch (e: Exception) {
+                revisionJson(false, "exception: " + (e.message ?: e.javaClass.simpleName).take(120), eventId)
+            }
+        }
+
+        /**
+         * 캘린더 지출 메모 한 줄을 지웁니다.
+         * 남은 품목 줄이 있으면 합계를 다시 계산해 DESCRIPTION 을 고치고,
+         * 남은 줄이 0개면 이벤트 자체를 삭제합니다(deleted_event=true).
+         */
+        @JavascriptInterface
+        fun deleteCalendarExpenseLine(eventId: String, oldLine: String): String {
+            return try {
+                val id = eventId.trim().toLongOrNull()
+                    ?: return revisionJson(false, "bad_event_id", eventId)
+                if (!hasCalendarPermission() || !hasWriteCalendarPermission()) {
+                    return revisionJson(false, "permission_denied", eventId)
+                }
+                val desc = readEventDescription(id)
+                    ?: return revisionJson(false, "event_not_found", eventId)
+                val rev = ExpenseMemoParser.deleteLineFromDescription(desc, oldLine)
+                if (!rev.success) return revisionJson(false, rev.error, eventId)
+                if (rev.removeEvent) {
+                    val rows = contentResolver.delete(calendarEventUri(id), null, null)
+                    if (rows <= 0) return revisionJson(false, "delete_failed", eventId)
+                    return revisionJson(true, "", eventId, rev, deletedEvent = true)
+                }
+                val values = ContentValues().apply {
+                    put(CalendarContract.Events.DESCRIPTION, rev.newDescription)
+                }
+                val rows = contentResolver.update(calendarEventUri(id), values, null, null)
+                if (rows <= 0) return revisionJson(false, "update_failed", eventId)
+                return revisionJson(true, "", eventId, rev, deletedEvent = false)
+            } catch (e: Exception) {
+                revisionJson(false, "exception: " + (e.message ?: e.javaClass.simpleName).take(120), eventId)
+            }
+        }
+
+        /** 기본 캘린더 앱에서 해당 일정을 엽니다(쓰기 권한이 거부됐을 때의 폴백). */
+        @JavascriptInterface
+        fun openCalendarEvent(eventId: String): Boolean {
+            val id = eventId.trim().toLongOrNull() ?: return false
+            openCalendarEventOnUi(id)
+            return true
+        }
+
         /**
          * 캘린더 동기화 요청: 권한 확인 → 없으면 런타임 권한 팝업 → 허용되면
          * window.onCalendarSynced(json) 으로 결과를 보냅니다.
@@ -730,7 +914,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun requestCalendarSync() {
             runOnUiThread {
-                if (this@MainActivity.hasCalendarPermission()) {
+                if (this@MainActivity.hasCalendarPermission() && this@MainActivity.hasWriteCalendarPermission()) {
                     pushCalendarDataToJs()
                 } else {
                     requestCalendarPermissionFlow(fromUserAction = true)

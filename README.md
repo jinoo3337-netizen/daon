@@ -5,10 +5,18 @@
 
 - 패키지: `com.daonhaus.field`
 - 최소 지원: Android 8.0 (API 26) / 대상: Android 14 (API 34)
-- 권한: **`READ_CALENDAR`(폰 캘린더 읽기, 선택)만 사용** · 인터넷 권한 미사용 · 데이터는 기기 안(`localStorage` · 폰 캘린더)에서만 다룸
-- 버전: **1.2.0** (`versionCode 4`)
+- 권한: **`READ_CALENDAR` · `WRITE_CALENDAR`(폰 캘린더 읽기·수정·삭제, 선택)** · 인터넷 권한 미사용 · 데이터는 기기 안(`localStorage` · 폰 캘린더)에서만 다룸
+- 버전: **1.3.0** (`versionCode 5`)
 
 ## 기능
+
+### 캘린더 지출 수정·삭제 + 달력 탭 (v1.3.0)
+- **캘린더에 등록된 지출의 줄마다 `수정` · `삭제` 버튼**: 캘린더에 등록된 지출 목록과 달력 탭의 날짜 상세 양쪽에 있습니다.
+  - **수정**: 인라인 편집 폼(구분 · 항목 · 업체/메모 · 금액(만 원) · 결제방법 8종) → 저장하면 `ContentResolver`로 폰 캘린더 이벤트의 `DESCRIPTION`에서 그 줄을 바꾸고, 남은 품목 줄 전체를 다시 합산해 `합계 N원` 줄도 자동 재계산해 바로 저장합니다. (구글 캘린더와 자동 동기화)
+  - **삭제**: 인라인 2단계 확인(`정말 삭제할까요?` · `취소`/`삭제`) → 그 줄을 지우고 합계를 다시 계산합니다. **남은 품목 줄이 0개면 이벤트 자체를 삭제**합니다(`일정도 지워져요` 안내). 밤 9시 통합장부 자동 반영이 삭제된 이벤트의 행도 정리합니다.
+  - **폴백**: `WRITE_CALENDAR`가 거부되어 있으면 해당 일정을 **기본 캘린더 앱에서 열어** 직접 고치거나 지우게 합니다(`Intent.ACTION_VIEW`).
+  - 지출 메모 형식·결제방법 약어는 그대로 유지: `자재 조명 25 회농`, `인건비 ○○팀 210 현`, `식비 5 카뱅`, 회사카드 줄은 약어 없음.
+- **달력 탭**: 상단 탭에 `지출 · 달력 · 일정` 3개. `‹ 2026년 12월 ›` + `오늘` 버튼으로 월 이동, 일~토 7열 달력 그리드. 각 날짜 칸에 **일정 점**(파란색)과 **지출 금액 요약**(만 원 단위, 예: `12만`), **오늘** 칸 테두리 강조, **선택한 날짜** 반전 강조. 날짜 칸을 누르면 아래에 그날의 **일정 + 지출 상세**가 나오고, 지출 줄의 `수정`·`삭제`가 바로 동작합니다. `+ 이 날짜에 지출 추가` / `+ 이 날짜에 일정 추가`는 그 날짜를 채워 해당 탭의 입력 폼으로 이동합니다. 앱에만 저장한 일정·지출은 `앱 입력` 태그로 함께 표시하며, 병합 합계에서 중복으로 세지 않습니다.
 
 ### 결제방법·월별 필터·키워드 검색·정렬 (v1.2.0)
 - **결제방법 선택형(8종, 기본 `회사카드`)**: `회사카드` · `회사농협통장이체` · `카카오뱅크` · `김진우농협` · `제주은행` · `현금` · `카카오페이` · `네이버페이` — 통합장부 `지출내역` J열과 동일.
@@ -80,8 +88,8 @@ app/
   build.gradle
   src/main/
     AndroidManifest.xml
-    java/com/daonhaus/field/MainActivity.kt   # WebView + AndroidBridge + 캘린더 읽기
-    java/com/daonhaus/field/ExpenseMemoParser.kt  # 지출 메모 파서 (순수 Kotlin)
+    java/com/daonhaus/field/MainActivity.kt   # WebView + AndroidBridge + 캘린더 읽기/수정/삭제
+    java/com/daonhaus/field/ExpenseMemoParser.kt  # 지출 메모 파서 · 줄 수정/삭제 · 합계 재계산 (순수 Kotlin)
     assets/index.html                          # UI · 로컬 저장 · 로직
     res/                                       # 앱 이름 · 테마 · 벡터 아이콘
 signing/daon.jks                               # 고정 사이드로드 서명 키
@@ -96,9 +104,13 @@ ci/build-apk.yml                               # GitHub Actions 워크플로 (�
 | `addCalendarEventWithFlag(title, startMillis, endMillis, location, description, reminderMinutes, isExpense)` | 위와 같고 지출 여부(`isExpense`)를 명시적으로 받음 (`isExpense` 또는 제목의 `지출`이면 '현장 지출' 캘린더 자동 지정) |
 | `shareText(title, text)` | `Intent.ACTION_SEND` 공유 시트 |
 | `copyToClipboard(text)` | 클립보드 복사 |
-| `readCalendarData()` | 폰 캘린더를 읽어 JSON 문자열 반환 (`ok`, `hasPermission`, `expenseCalendarFound`, `expenses[]`, `schedules[]`, `sites[]`) |
+| `readCalendarData()` | 폰 캘린더를 읽어 JSON 문자열 반환 (`ok`, `hasPermission`, `hasWritePermission`, `expenseCalendarFound`, `expenses[]`, `schedules[]`, `sites[]`). 각 지출 항목에 `event_id` · `calendar_id` · `raw_line` · `line_index` 포함 |
+| `updateCalendarExpenseLine(eventId, oldLine, newLine)` | 그 이벤트의 현재 메모에서 `oldLine`을 `newLine`으로 바꾸고, 남은 품목 줄 전체를 다시 합산해 `합계 N원` 줄을 자동 재계산해 저장. JSON `{ok, code?, event_id, remaining, total, deleted_event, new_description?}` 반환 |
+| `deleteCalendarExpenseLine(eventId, oldLine)` | 그 줄을 메모에서 제거. 남은 품목 줄이 있으면 합계를 다시 계산해 저장, **0개면 이벤트 자체를 삭제**(`deleted_event:true`). 권한 거부 시 `code:"permission_denied"` |
+| `openCalendarEvent(eventId)` | 기본 캘린더 앱에서 해당 일정을 엽니다(`ACTION_VIEW`) — 쓰기 권한 거부 시 폴백 |
 | `hasCalendarPermission()` | `READ_CALENDAR` 권한 보유 여부 |
-| `requestCalendarPermission()` | 권한 요청 (없으면 런타임 팝업, '다시 묻지 않음'이면 앱 설정 열기) |
-| `requestCalendarSync()` | 권한 확인 → 팝업 요청 → 허용되면 `window.onCalendarSynced(json)` 콜백 |
+| `hasWriteCalendarPermission()` | `WRITE_CALENDAR` 권한 보유 여부 |
+| `requestCalendarPermission()` | 권한 요청 (`READ_CALENDAR` + `WRITE_CALENDAR`, 없으면 런타임 팝업, '다시 묻지 않음'이면 앱 설정 열기) |
+| `requestCalendarSync()` | 권한 확인(읽기+쓰기) → 팝업 요청 → 허용되면 `window.onCalendarSynced(json)` 콜백 |
 
 네이티브 → JS 콜백: `window.onCalendarSynced(jsonString)`, `window.onNativeResume()`

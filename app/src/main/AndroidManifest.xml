@@ -13,10 +13,11 @@
         </intent>
     </queries>
 
-    <!-- 폰 캘린더의 '현장 지출' 캘린더와 다가오는 일정을 읽기 위한 권한 (읽기 전용) -->
+    <!-- 폰 캘린더의 '현장 지출' 캘린더와 일정을 읽고(READ), 캘린더에 등록된 지출 줄을 수정·삭제(WRITE)하기 위한 권한 -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
-    <!-- 인터넷 권한 없음: 앱은 오프라인으로만 동작하고 데이터는 기기 밖으로 나가지 않습니다. -->
+    <!-- 인터넷 권한 없음: 앱은 오프라인으로만 동작하고 데이터는 기기 밖으로 나가지 않습니다. (v1.3.0에도 INTERNET 권한 없음) -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

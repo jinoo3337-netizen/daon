@@ -45,12 +45,28 @@ object ExpenseMemoParser {
         val raw: String,
         val unparsed: Boolean,
         val pay: String = DEFAULT_PAY,
-        val payAbbr: String = ""
+        val payAbbr: String = "",
+        /** 비어 있지 않은 메모 줄들(제목머리말 포함) 안에서의 0부터 시작하는 줄 번호. */
+        val lineIndex: Int = -1
     )
 
     data class ParseResult(
         val site: String,
         val items: List<ExpenseItem>
+    )
+
+    /**
+     * 메모 한 줄을 고치거나 지운 뒤의 결과.
+     * success=false 이면 error 에 이유(line_not_found · empty_new_line)가 들어 있습니다.
+     * removeEvent=true 이면 남은 품목 줄이 0개 — 이벤트 자체를 삭제해야 합니다.
+     */
+    data class DescriptionRevision(
+        val success: Boolean,
+        val error: String = "",
+        val newDescription: String = "",
+        val removeEvent: Boolean = false,
+        val remaining: Int = 0,
+        val total: Long = 0L
     )
 
     /**
@@ -77,30 +93,35 @@ object ExpenseMemoParser {
 
         var site: String
         val bodyLines: List<String>
+        val bodyStart: Int
         if (lines.isNotEmpty()) {
             val first = lines[0]
             if (first.contains("지출") && !TRAILING_NUMBER.containsMatchIn(first)) {
                 site = first.replace(TRAILING_EXPENSE, "").trim()
                 bodyLines = lines.subList(1, lines.size)
+                bodyStart = 1
             } else {
                 site = safeSummary.replace(TRAILING_EXPENSE, "").trim()
                 bodyLines = lines
+                bodyStart = 0
             }
         } else {
             site = safeSummary.replace(TRAILING_EXPENSE, "").trim()
             bodyLines = emptyList()
+            bodyStart = 0
         }
 
         if (site.isEmpty()) site = "현장 미상"
 
         val items = ArrayList<ExpenseItem>()
-        for (raw in bodyLines) {
+        for ((bi, raw) in bodyLines.withIndex()) {
             if (raw.startsWith("합계")) continue
+            val lineIdx = bodyStart + bi
             val (lineBody, abbr) = splitPaymentAbbreviation(raw)
             val pay = PAY_ABBR_TO_NAME[abbr] ?: DEFAULT_PAY
             val m = LINE_PATTERN.matchEntire(lineBody)
             if (m == null) {
-                items.add(ExpenseItem(eventDate, site, "기타", lineBody, "", 0L, raw, true, pay, abbr))
+                items.add(ExpenseItem(eventDate, site, "기타", lineBody, "", 0L, raw, true, pay, abbr, lineIdx))
                 continue
             }
 
@@ -131,9 +152,112 @@ object ExpenseMemoParser {
                 detail = rest
             }
 
-            items.add(ExpenseItem(eventDate, site, category, detail, vendor, amount, raw, false, pay, abbr))
+            items.add(ExpenseItem(eventDate, site, category, detail, vendor, amount, raw, false, pay, abbr, lineIdx))
         }
 
         return ParseResult(site, items)
+    }
+
+    // ---- 메모 한 줄 수정/삭제 + 합계 재계산 (순수 Kotlin — JVM 단위 테스트용) ----
+
+    private val TOTAL_LINE_PREFIX = "합계"
+
+    private fun nonEmptyLines(description: String?): List<String> =
+        (description ?: "").lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun hasExpenseHeaderLine(line: String): Boolean =
+        line.contains("지출") && !TRAILING_NUMBER.containsMatchIn(line)
+
+    /** 품목 줄들만(제목 머리말 · `합계` 줄 제외). */
+    fun itemLines(description: String?): List<String> {
+        val lines = nonEmptyLines(description)
+        if (lines.isEmpty()) return emptyList()
+        val start = if (hasExpenseHeaderLine(lines[0])) 1 else 0
+        return lines.subList(start, lines.size).filter { !it.startsWith(TOTAL_LINE_PREFIX) }
+    }
+
+    /** 제목 머리말 줄(예: `○○아파트 101호  지출`) — 없으면 null. */
+    fun headerLine(description: String?): String? {
+        val lines = nonEmptyLines(description)
+        if (lines.isEmpty()) return null
+        return if (hasExpenseHeaderLine(lines[0])) lines[0] else null
+    }
+
+    /** 한 품목 줄의 금액(원). 해석할 수 없으면 0. */
+    fun lineAmount(line: String): Long {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith(TOTAL_LINE_PREFIX)) return 0L
+        val (lineBody, _) = splitPaymentAbbreviation(trimmed)
+        val m = LINE_PATTERN.matchEntire(lineBody) ?: return 0L
+        val value = m.groupValues[2].toDoubleOrNull() ?: return 0L
+        val unit = m.groupValues[3].replace(" ", "")
+        return if (unit == "원") Math.round(value) else Math.round(value * 10000.0)
+    }
+
+    private fun formatWon(amount: Long): String {
+        val digits = Math.abs(amount).toString()
+        val sb = StringBuilder()
+        for ((i, ch) in digits.withIndex()) {
+            if (i > 0 && (digits.length - i) % 3 == 0) sb.append(',')
+            sb.append(ch)
+        }
+        return (if (amount < 0) "-" else "") + sb.toString()
+    }
+
+    /** 앱이 보내는 형식과 동일하게: [머리말, 빈 줄] + 품목 줄들 + 빈 줄 + `합계 N원`. */
+    private fun buildDescription(header: String?, items: List<String>, total: Long): String {
+        val parts = ArrayList<String>()
+        if (header != null) {
+            parts.add(header)
+            parts.add("")
+        }
+        parts.addAll(items)
+        parts.add("")
+        parts.add("$TOTAL_LINE_PREFIX ${formatWon(total)}원")
+        return parts.joinToString("\n")
+    }
+
+    /** 설명 메모에서 oldLine 한 줄을 newLine 으로 바꾸고 합계를 다시 계산한 설명을 만든다. */
+    fun updateLineInDescription(description: String?, oldLine: String, newLine: String): DescriptionRevision {
+        val target = oldLine.trim()
+        val replacement = newLine.trim()
+        if (target.isEmpty()) return DescriptionRevision(false, "empty_old_line")
+        if (replacement.isEmpty()) return DescriptionRevision(false, "empty_new_line")
+        val items = itemLines(description).toMutableList()
+        val idx = items.indexOfFirst { it == target }
+        if (idx < 0) return DescriptionRevision(false, "line_not_found")
+        items[idx] = replacement
+        val total = items.sumOf { lineAmount(it) }
+        return DescriptionRevision(
+            success = true,
+            newDescription = buildDescription(headerLine(description), items, total),
+            removeEvent = false,
+            remaining = items.size,
+            total = total
+        )
+    }
+
+    /**
+     * 설명 메모에서 oldLine 한 줄을 지운다.
+     * 남은 품목 줄이 있으면 합계를 다시 계산한 설명을, 0개면 removeEvent=true 를 돌려준다.
+     */
+    fun deleteLineFromDescription(description: String?, oldLine: String): DescriptionRevision {
+        val target = oldLine.trim()
+        if (target.isEmpty()) return DescriptionRevision(false, "empty_old_line")
+        val items = itemLines(description).toMutableList()
+        val idx = items.indexOfFirst { it == target }
+        if (idx < 0) return DescriptionRevision(false, "line_not_found")
+        items.removeAt(idx)
+        if (items.isEmpty()) {
+            return DescriptionRevision(success = true, removeEvent = true, remaining = 0, total = 0L)
+        }
+        val total = items.sumOf { lineAmount(it) }
+        return DescriptionRevision(
+            success = true,
+            newDescription = buildDescription(headerLine(description), items, total),
+            removeEvent = false,
+            remaining = items.size,
+            total = total
+        )
     }
 }
