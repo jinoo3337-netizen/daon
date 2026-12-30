@@ -31,7 +31,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-private data class CalendarInfo(val id: Long, val name: String)
+private data class CalendarInfo(
+    val id: Long,
+    val name: String,
+    val visible: Boolean = true,
+    val primary: Boolean = false
+)
 
 private data class ParsedWithEvent(val id: String, val item: ExpenseMemoParser.ExpenseItem)
 
@@ -301,17 +306,19 @@ class MainActivity : AppCompatActivity() {
             val startOfTodayMillis = todayCal.timeInMillis
             val todayStr = formatDate(nowMillis, false)
 
-            // 1) 보이는 캘린더 목록
+            // 1) 읽을 수 있는 캘린더 목록 (숨긴 '현장 지출' 캘린더도 놓치지 않도록 전체 조회)
             val calendars = ArrayList<CalendarInfo>()
             val calProjection = arrayOf(
                 CalendarContract.Calendars._ID,
                 CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
-                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+                CalendarContract.Calendars.VISIBLE,
+                CalendarContract.Calendars.IS_PRIMARY
             )
             contentResolver.query(
                 CalendarContract.Calendars.CONTENT_URI,
                 calProjection,
-                CalendarContract.Calendars.VISIBLE + " = 1",
+                null,
                 null,
                 null
             )?.use { c ->
@@ -319,8 +326,10 @@ class MainActivity : AppCompatActivity() {
                     val id = c.getLong(0)
                     val name = c.getString(1) ?: ""
                     val access = c.getInt(2)
+                    val visible = !c.isNull(3) && c.getInt(3) == 1
+                    val primary = !c.isNull(4) && c.getInt(4) == 1
                     if (access >= CalendarContract.Calendars.CAL_ACCESS_READ) {
-                        calendars.add(CalendarInfo(id, name))
+                        calendars.add(CalendarInfo(id, name, visible, primary))
                     }
                 }
             }
@@ -340,11 +349,14 @@ class MainActivity : AppCompatActivity() {
             val siteSet = LinkedHashSet<String>()
             val parsedList = ArrayList<ParsedWithEvent>()
             var expenseCalendarFound = false
+            // 두 질의에서 같은 이벤트를 중복해 읽지 않도록 이벤트 ID를 기억합니다.
+            val seenEventIds = HashSet<Long>()
 
             fun readExpenseEvents(cursorHolder: android.database.Cursor?) {
                 cursorHolder?.use { c ->
                     while (c.moveToNext()) {
                         val evId = c.getLong(0)
+                        if (!seenEventIds.add(evId)) continue
                         val title = c.getString(1) ?: ""
                         val desc = c.getString(2) ?: ""
                         val dtStart = if (c.isNull(3)) 0L else c.getLong(3)
@@ -361,17 +373,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // 2) 지출 이벤트: 이름에 '현장 지출'이 들어간 캘린더 우선
-            val expenseCalendar = calendars.firstOrNull { it.name.contains("현장 지출") }
-            if (expenseCalendar != null) {
-                expenseCalendarFound = true
-                val selection = "$notDeleted AND ${CalendarContract.Events.CALENDAR_ID} = ? " +
+            // 2) 이름에 '현장 지출'이 들어간 캘린더의 모든 이벤트
+            val expenseCalendars = calendars.filter { it.name.contains("현장 지출") }
+            expenseCalendarFound = expenseCalendars.isNotEmpty()
+            val expenseCalIds = expenseCalendars.map { it.id }.toHashSet()
+            if (expenseCalendars.isNotEmpty()) {
+                val ids = expenseCalendars.joinToString(",") { it.id.toString() }
+                val selection = "$notDeleted AND ${CalendarContract.Events.CALENDAR_ID} IN ($ids) " +
                     "AND ${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
-                val args = arrayOf(
-                    expenseCalendar.id.toString(),
-                    beginMillis.toString(),
-                    endMillis.toString()
-                )
+                val args = arrayOf(beginMillis.toString(), endMillis.toString())
                 readExpenseEvents(
                     contentResolver.query(
                         CalendarContract.Events.CONTENT_URI,
@@ -381,18 +391,29 @@ class MainActivity : AppCompatActivity() {
                         "${CalendarContract.Events.DTSTART} ASC"
                     )
                 )
-            } else if (calendars.isNotEmpty()) {
-                // 3) 없으면 보이는 캘린더 전체에서 제목/메모에 '지출'이 들어간 이벤트 검색
-                val ids = calendars.joinToString(",") { it.id.toString() }
+            }
+
+            // 3) '현장 지출' 캘린더 밖(기본/다른 보이는 캘린더)에 실수로 들어간 '지출' 이벤트도 함께 읽습니다.
+            //    이미 위에서 읽은 이벤트는 ID 로 걸러 중복을 막습니다.
+            val otherCalendars = calendars.filter { cal ->
+                !expenseCalIds.contains(cal.id) && (cal.visible || cal.primary)
+            }
+            if (otherCalendars.isNotEmpty()) {
+                val ids = otherCalendars.joinToString(",") { it.id.toString() }
+                val matchText = if (expenseCalendars.isEmpty()) {
+                    // '현장 지출' 캘린더가 아예 없을 때는 예전처럼 메모(설명)의 '지출'도 찾습니다.
+                    "(${CalendarContract.Events.TITLE} LIKE ? OR ${CalendarContract.Events.DESCRIPTION} LIKE ?)"
+                } else {
+                    "${CalendarContract.Events.TITLE} LIKE ?"
+                }
                 val selection = "$notDeleted AND ${CalendarContract.Events.CALENDAR_ID} IN ($ids) " +
                     "AND ${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ? " +
-                    "AND (${CalendarContract.Events.TITLE} LIKE ? OR ${CalendarContract.Events.DESCRIPTION} LIKE ?)"
-                val args = arrayOf(
-                    beginMillis.toString(),
-                    endMillis.toString(),
-                    "%지출%",
-                    "%지출%"
-                )
+                    "AND $matchText"
+                val args = if (expenseCalendars.isEmpty()) {
+                    arrayOf(beginMillis.toString(), endMillis.toString(), "%지출%", "%지출%")
+                } else {
+                    arrayOf(beginMillis.toString(), endMillis.toString(), "%지출%")
+                }
                 readExpenseEvents(
                     contentResolver.query(
                         CalendarContract.Events.CONTENT_URI,
@@ -425,13 +446,14 @@ class MainActivity : AppCompatActivity() {
                 expensesOut.put(o)
             }
 
-            // 4) 다가오는 일반 일정 (지출 이벤트 · 생일 제외)
-            val skipCalIds = HashSet<Long>()
-            if (expenseCalendar != null) skipCalIds.add(expenseCalendar.id)
+            // 4) 다가오는 일반 일정 (지출 이벤트 · 생일 · 숨긴 캘린더 제외)
+            val skipCalIds = HashSet<Long>(expenseCalIds)
             for (cal in calendars) {
                 if (isBirthdayCalendarName(cal.name)) skipCalIds.add(cal.id)
             }
-            val schedCalIds = calendars.filter { !skipCalIds.contains(it.id) }.map { it.id }
+            val schedCalIds = calendars
+                .filter { it.visible && !skipCalIds.contains(it.id) }
+                .map { it.id }
             val schedList = ArrayList<ScheduleRow>()
             if (schedCalIds.isNotEmpty()) {
                 val selection = "$notDeleted AND ${CalendarContract.Events.CALENDAR_ID} IN " +
@@ -514,12 +536,56 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 이름(CALENDAR_DISPLAY_NAME)에 '현장 지출'이 들어간 캘린더의 ID를 찾습니다.
+     * READ_CALENDAR 권한이 없거나 해당 캘린더가 없으면 null.
+     * 보이는 캘린더 중 쓰기 가능한 것을 가장 우선합니다.
+     */
+    private fun findExpenseCalendarId(): Long? {
+        if (!hasCalendarPermission()) return null
+        return try {
+            val projection = arrayOf(
+                CalendarContract.Calendars._ID,
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+                CalendarContract.Calendars.VISIBLE
+            )
+            var visibleWritable: Long? = null
+            var hiddenWritable: Long? = null
+            var anyMatch: Long? = null
+            contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                projection,
+                "${CalendarContract.Calendars.CALENDAR_DISPLAY_NAME} LIKE ?",
+                arrayOf("%현장 지출%"),
+                null
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val access = c.getInt(1)
+                    val visible = !c.isNull(2) && c.getInt(2) == 1
+                    if (anyMatch == null) anyMatch = id
+                    if (access >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR) {
+                        if (visible) {
+                            if (visibleWritable == null) visibleWritable = id
+                        } else if (hiddenWritable == null) {
+                            hiddenWritable = id
+                        }
+                    }
+                }
+            }
+            visibleWritable ?: hiddenWritable ?: anyMatch
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** index.html 에서 window.AndroidBridge 로 호출하는 네이티브 기능 모음 */
     inner class AndroidBridge {
 
         /**
          * 캘린더 앱을 '일정 추가' 화면으로 열어 제목·시간·장소·메모를 채워 둡니다.
          * 사용자가 캘린더 앱에서 저장 버튼을 눌러야 실제로 등록됩니다.
+         * 제목에 '지출'이 들어가면 '현장 지출' 캘린더를 미리 지정합니다(일반 일정은 기본 캘린더).
          */
         @JavascriptInterface
         fun addCalendarEvent(
@@ -530,6 +596,37 @@ class MainActivity : AppCompatActivity() {
             description: String,
             reminderMinutes: Int
         ) {
+            addCalendarEventInternal(title, startMillis, endMillis, location, description, reminderMinutes, false)
+        }
+
+        /** addCalendarEvent 와 같고, JS 에서 지출 여부(isExpense)를 직접 넘길 때 사용합니다. */
+        @JavascriptInterface
+        fun addCalendarEventWithFlag(
+            title: String,
+            startMillis: Long,
+            endMillis: Long,
+            location: String,
+            description: String,
+            reminderMinutes: Int,
+            isExpense: Boolean
+        ) {
+            addCalendarEventInternal(title, startMillis, endMillis, location, description, reminderMinutes, isExpense)
+        }
+
+        private fun addCalendarEventInternal(
+            title: String,
+            startMillis: Long,
+            endMillis: Long,
+            location: String,
+            description: String,
+            reminderMinutes: Int,
+            isExpenseFlag: Boolean
+        ) {
+            // JS 브리지 스레드에서 캘린더를 조회한 뒤 UI 스레드에서 캘린더 앱을 엽니다.
+            val isExpense = isExpenseFlag || title.contains("지출")
+            val expenseCalId = if (isExpense) findExpenseCalendarId() else null
+            val hadPermission = hasCalendarPermission()
+
             runOnUiThread {
                 try {
                     val begin = if (startMillis > 0L) startMillis else System.currentTimeMillis()
@@ -542,12 +639,23 @@ class MainActivity : AppCompatActivity() {
                         putExtra(CalendarContract.Events.DESCRIPTION, description)
                         putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
                         putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+                        // 지출 전송이면 '현장 지출' 캘린더를 미리 지정해 엽니다.
+                        if (expenseCalId != null) {
+                            putExtra(CalendarContract.Events.CALENDAR_ID, expenseCalId)
+                        }
                         if (reminderMinutes > 0) {
                             putExtra(CalendarContract.Events.HAS_ALARM, 1)
                             putExtra(CalendarContract.Reminders.MINUTES, reminderMinutes)
                         }
                     }
                     startActivity(intent)
+                    if (isExpense && expenseCalId == null) {
+                        if (hadPermission) {
+                            toast("'현장 지출' 캘린더가 없어 기본 캘린더로 열었어요")
+                        } else {
+                            toast("캘린더 권한을 허용하면 '현장 지출' 캘린더로 자동 지정돼요")
+                        }
+                    }
                 } catch (e: ActivityNotFoundException) {
                     toast("이 폰에서 캘린더 앱을 찾지 못했어요")
                 } catch (e: Exception) {

@@ -1241,14 +1241,27 @@ input::placeholder, textarea::placeholder {
     }
     var start = toMillis(g.date, '09:00');
     var end = start + 30 * 60 * 1000;
-    bridge.addCalendarEvent(
-      g.site + ' 지출',
-      start,
-      end,
-      g.site,
-      groupMemoLines(g),
-      0
-    );
+    if (typeof bridge.addCalendarEventWithFlag === 'function') {
+      // 지출 플래그를 함께 넘겨 '현장 지출' 캘린더로 자동 지정되게 합니다.
+      bridge.addCalendarEventWithFlag(
+        g.site + ' 지출',
+        start,
+        end,
+        g.site,
+        groupMemoLines(g),
+        0,
+        true
+      );
+    } else {
+      bridge.addCalendarEvent(
+        g.site + ' 지출',
+        start,
+        end,
+        g.site,
+        groupMemoLines(g),
+        0
+      );
+    }
     document.getElementById('expCalGroups').innerHTML = '';
     showToast('캘린더 앱을 열었어요. 저장을 눌러 주세요.');
   }
@@ -1423,14 +1436,26 @@ input::placeholder, textarea::placeholder {
           var end = toMillis(s.date, s.end);
           if (!start) { showToast('날짜를 확인해 주세요'); return; }
           if (end <= start) end = start + 60 * 60 * 1000;
-          bridge.addCalendarEvent(
-            s.title,
-            start,
-            end,
-            s.location || '',
-            s.memo || '',
-            60
-          );
+          if (typeof bridge.addCalendarEventWithFlag === 'function') {
+            bridge.addCalendarEventWithFlag(
+              s.title,
+              start,
+              end,
+              s.location || '',
+              s.memo || '',
+              60,
+              false
+            );
+          } else {
+            bridge.addCalendarEvent(
+              s.title,
+              start,
+              end,
+              s.location || '',
+              s.memo || '',
+              60
+            );
+          }
           s.sentAt = Date.now();
           saveSchedules();
           renderSchedules();
