@@ -993,6 +993,7 @@ input::placeholder, textarea::placeholder {
             <button type="button" class="cat-pill" data-pay="현금">현금</button>
             <button type="button" class="cat-pill" data-pay="카카오페이">카카오페이</button>
             <button type="button" class="cat-pill" data-pay="네이버페이">네이버페이</button>
+            <button type="button" class="cat-pill" data-pay="미결">미결</button>
           </div>
         </div>
         <div class="row-2">
@@ -1030,7 +1031,7 @@ input::placeholder, textarea::placeholder {
       <div class="action-stack">
         <button type="button" class="btn-primary" id="sendExpCalBtn">캘린더 지출 일정으로 보내기</button>
       </div>
-      <p class="sync-note">선택한 현장의 지출을 날짜별로 묶어, 제목(현장명 지출)과 내역 메모가 채워진 캘린더 앱 추가 화면을 열어 드립니다. 각 줄 끝에는 결제방법 약어(회농·카뱅·진우농·제주·현·카페·네페, 회사카드는 생략)가 붙어 밤 9시 통합장부로 그대로 반영됩니다. 캘린더 앱에서 저장을 누르면 등록됩니다.</p>
+      <p class="sync-note">선택한 현장의 지출을 날짜별로 묶어, 제목(현장명 지출)과 내역 메모가 채워진 캘린더 앱 추가 화면을 열어 드립니다. 각 줄 끝에는 결제방법 약어(회농·카뱅·진우농·제주·현·카페·네페·미결, 회사카드는 생략)가 붙어 밤 9시 통합장부로 그대로 반영됩니다. 캘린더 앱에서 저장을 누르면 등록됩니다.</p>
       <div class="list" id="expCalGroups" style="margin-top: 10px;"></div>
     </div>
 
@@ -1186,8 +1187,8 @@ input::placeholder, textarea::placeholder {
   var editingPay = '';
   var deletingKey = null;
 
-  // 결제방법 8종 — 통합장부 J열과 동일. 캘린더 메모 줄 끝 약어로 오간다.
-  var PAY_METHODS = ['회사카드', '회사농협통장이체', '카카오뱅크', '김진우농협', '제주은행', '현금', '카카오페이', '네이버페이'];
+  // 결제방법 9종 — 통합장부 J열과 동일. 캘린더 메모 줄 끝 약어로 오간다.
+  var PAY_METHODS = ['회사카드', '회사농협통장이체', '카카오뱅크', '김진우농협', '제주은행', '현금', '카카오페이', '네이버페이', '미결'];
   var PAY_ABBR = {
     '회사카드': '',
     '회사농협통장이체': '회농',
@@ -1196,7 +1197,8 @@ input::placeholder, textarea::placeholder {
     '제주은행': '제주',
     '현금': '현',
     '카카오페이': '카페',
-    '네이버페이': '네페'
+    '네이버페이': '네페',
+    '미결': '미결'
   };
 
   function loadList(key) {
@@ -2677,7 +2679,7 @@ input::placeholder, textarea::placeholder {
     });
   });
 
-  // 결제방법 선택 (8종 · 기본 회사카드)
+  // 결제방법 선택 (9종 · 기본 회사카드)
   document.querySelectorAll('#payPills .cat-pill').forEach(function (pill) {
     pill.addEventListener('click', function () {
       selectedPay = pill.getAttribute('data-pay');
